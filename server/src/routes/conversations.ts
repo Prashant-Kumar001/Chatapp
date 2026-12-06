@@ -1,0 +1,510 @@
+import { Router } from "express";
+import { z } from "zod";
+import { requireAuth } from "../middleware/auth";
+import { Conversation } from "../models/Conversation";
+import { Message } from "../models/Message";
+import { Upload } from "../models/Upload";
+import { User } from "../models/User";
+import { emitToUsers } from "../socket/io";
+import { removeFile } from "../storage";
+import type { ConversationLean, ConversationMembers } from "../types";
+import {
+  USER_FIELDS,
+  assertMember,
+  buildConversationDTO,
+  emitConversationPatch,
+  getUnreadCounts,
+} from "../utils/conversations";
+import { HttpError, asyncHandler, escapeRegex, isObjectId, param } from "../utils/errors";
+import { displayNameOf, fetchMessages, loadMessageDTO, postSystemMessage } from "../utils/messages";
+import { toConversationDTO, toMessageDTO } from "../utils/serializers";
+
+const router = Router();
+router.use(requireAuth);
+
+const objectId = z.string().refine(isObjectId, "Invalid id");
+const ids = (conv: Pick<ConversationMembers, "participants">) => conv.participants.map(String);
+
+const directSchema = z.object({ userId: objectId });
+const groupSchema = z.object({
+  name: z.string().trim().min(1, "Group name is required").max(60, "Group name is too long"),
+  participantIds: z
+    .array(objectId)
+    .min(2, "Pick at least 2 other people for a group")
+    .max(50, "Groups are limited to 50 people"),
+});
+const sendSchema = z
+  .object({
+    content: z.string().trim().max(4000, "Message is too long").default(""),
+    replyTo: objectId.nullish(),
+    attachmentId: objectId.nullish(),
+  })
+  .refine((v) => v.content.length > 0 || !!v.attachmentId, "Message cannot be empty");
+const editSchema = z.object({ content: z.string().trim().max(4000, "Message is too long") });
+const emojiSchema = z.object({
+  emoji: z
+    .string()
+    .trim()
+    .min(1)
+    .max(16)
+    .refine((v) => /\p{Extended_Pictographic}/u.test(v), "That isn't an emoji"),
+});
+
+const MAX_DISTINCT_REACTIONS = 12;
+const MAX_GROUP_SIZE = 50;
+
+/** Group-only actions that need the caller to be the admin. */
+function assertGroupAdmin(conv: ConversationMembers, userId: string) {
+  if (!conv.isGroup) throw new HttpError(400, "This only works in group chats");
+  if (conv.admin?.toString() !== userId) throw new HttpError(403, "Only the group admin can do that");
+}
+
+/* ------------------------------ conversations ----------------------------- */
+
+router.get(
+  "/",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const convs = await Conversation.find({
+      participants: me,
+      // Hide empty 1:1 chats somebody else opened until the first message arrives.
+      $or: [{ isGroup: true }, { lastMessage: { $ne: null } }, { createdBy: me }],
+    })
+      .sort({ updatedAt: -1 })
+      .populate("participants", USER_FIELDS)
+      .populate({ path: "lastMessage", populate: { path: "sender", select: "displayName" } })
+      .lean<ConversationLean[]>();
+
+    const unread = await getUnreadCounts(
+      me,
+      convs.map((c) => c._id),
+    );
+    res.json(convs.map((c) => toConversationDTO(c, unread.get(c._id.toString()) ?? 0)));
+  }),
+);
+
+// Start (or reopen) a 1:1 chat with { userId }, or create a group with { name, participantIds }.
+router.post(
+  "/",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+
+    if (typeof req.body?.userId === "string") {
+      const { userId: other } = directSchema.parse(req.body);
+      if (other === me) throw new HttpError(400, "You can't start a chat with yourself");
+      if (!(await User.exists({ _id: other }))) throw new HttpError(404, "User not found");
+
+      const directKey = [me, other].sort().join(":");
+      let conv = await Conversation.findOne({ directKey });
+      if (!conv) {
+        try {
+          conv = await Conversation.create({
+            isGroup: false,
+            participants: [me, other],
+            createdBy: me,
+            directKey,
+          });
+        } catch (err) {
+          // Two people clicking "message" at the same moment: fall back to the winner.
+          if ((err as { code?: number }).code !== 11000) throw err;
+          conv = await Conversation.findOne({ directKey });
+        }
+      }
+      if (!conv) throw new HttpError(500, "Could not create the conversation");
+
+      res.json(await buildConversationDTO(conv.id, me));
+      return;
+    }
+
+    const { name, participantIds } = groupSchema.parse(req.body);
+    const members = [...new Set([me, ...participantIds])];
+    if ((await User.countDocuments({ _id: { $in: members } })) !== members.length) {
+      throw new HttpError(400, "One or more selected users do not exist");
+    }
+
+    const conv = await Conversation.create({
+      isGroup: true,
+      name,
+      participants: members,
+      admin: me,
+      createdBy: me,
+    });
+
+    const dto = await buildConversationDTO(conv.id, me);
+    emitToUsers(members, "conversation:new", dto, me);
+    res.status(201).json(dto);
+  }),
+);
+
+router.get(
+  "/:id",
+  asyncHandler(async (req, res) => {
+    await assertMember(param(req.params.id), req.userId);
+    res.json(await buildConversationDTO(param(req.params.id), req.userId));
+  }),
+);
+
+/* ----------------------------- group management ---------------------------- */
+
+router.patch(
+  "/:id",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+    assertGroupAdmin(conv, me);
+    const { name } = z
+      .object({ name: z.string().trim().min(1, "Group name is required").max(60, "Group name is too long") })
+      .parse(req.body);
+
+    if (name !== conv.name) {
+      await Conversation.updateOne({ _id: conv._id }, { name });
+      await emitConversationPatch(conv._id.toString(), ids(conv));
+      await postSystemMessage(conv._id, me, `renamed the group to “${name}”`, ids(conv));
+    }
+    res.json(await buildConversationDTO(conv._id.toString(), me));
+  }),
+);
+
+router.post(
+  "/:id/members",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+    assertGroupAdmin(conv, me);
+    const { userIds } = z
+      .object({ userIds: z.array(objectId).min(1, "Pick at least one person").max(MAX_GROUP_SIZE) })
+      .parse(req.body);
+
+    const existing = new Set(ids(conv));
+    const toAdd = [...new Set(userIds)].filter((id) => !existing.has(id));
+    if (toAdd.length === 0) throw new HttpError(400, "They're already in this group");
+    if (existing.size + toAdd.length > MAX_GROUP_SIZE) {
+      throw new HttpError(400, `Groups are limited to ${MAX_GROUP_SIZE} people`);
+    }
+
+    const users = await User.find({ _id: { $in: toAdd } })
+      .select("displayName")
+      .lean<{ _id: { toString(): string }; displayName: string }[]>();
+    if (users.length !== toAdd.length) throw new HttpError(400, "One or more selected users do not exist");
+
+    await Conversation.updateOne({ _id: conv._id }, { $addToSet: { participants: { $each: toAdd } } });
+    const everyone = [...existing, ...toAdd];
+
+    await postSystemMessage(
+      conv._id,
+      me,
+      `added ${users.map((u) => u.displayName).join(", ")}`,
+      everyone,
+    );
+    // Newcomers get the whole conversation; existing members just the new member list.
+    for (const id of toAdd) emitToUsers([id], "conversation:new", await buildConversationDTO(conv._id.toString(), id));
+    await emitConversationPatch(conv._id.toString(), [...existing]);
+
+    res.json(await buildConversationDTO(conv._id.toString(), me));
+  }),
+);
+
+// Admin removes someone, or anyone leaves by removing themselves.
+router.delete(
+  "/:id/members/:userId",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+    const target = param(req.params.userId);
+    if (!conv.isGroup) throw new HttpError(400, "This only works in group chats");
+    if (!isObjectId(target) || !ids(conv).includes(target)) throw new HttpError(404, "That person isn't in this group");
+    if (target !== me) assertGroupAdmin(conv, me);
+
+    const remaining = ids(conv).filter((id) => id !== target);
+    const targetName = target === me ? "" : await displayNameOf(target);
+
+    if (remaining.length === 0) {
+      // Last one out: nothing left worth keeping.
+      await cleanupConversation(conv._id.toString());
+      emitToUsers([me], "conversation:removed", { id: conv._id.toString() });
+      res.json({ ok: true });
+      return;
+    }
+
+    const update: Record<string, unknown> = { $pull: { participants: target } };
+    if (conv.admin?.toString() === target) update.$set = { admin: remaining[0] }; // hand over the keys
+    await Conversation.updateOne({ _id: conv._id }, update);
+
+    await postSystemMessage(conv._id, me, target === me ? "left the group" : `removed ${targetName}`, remaining);
+    emitToUsers([target], "conversation:removed", { id: conv._id.toString() });
+    await emitConversationPatch(conv._id.toString(), remaining);
+    res.json({ ok: true });
+  }),
+);
+
+type StoredDoc = { storage?: "local" | "cloudinary"; filename: string; resourceType?: "image" | "raw" };
+
+async function cleanupConversation(conversationId: string) {
+  const uploads = await Message.find({ conversation: conversationId, "attachment.upload": { $exists: true } })
+    .select("attachment")
+    .lean<{ attachment?: { upload: unknown } }[]>();
+  const uploadIds = uploads.flatMap((m) => (m.attachment ? [m.attachment.upload] : []));
+  if (uploadIds.length) {
+    const docs = await Upload.find({ _id: { $in: uploadIds } }).lean<StoredDoc[]>();
+    await Promise.all(docs.map((d) => removeFile(d)));
+    await Upload.deleteMany({ _id: { $in: uploadIds } });
+  }
+  await Message.deleteMany({ conversation: conversationId });
+  await Conversation.deleteOne({ _id: conversationId });
+}
+
+/* -------------------------------- messages -------------------------------- */
+
+/**
+ * Newest-first pages by default (`before`), a window around one message (`around`, for search
+ * results and quoted replies) and forward paging (`after`). Always returned oldest → newest.
+ */
+router.get(
+  "/:id/messages",
+  asyncHandler(async (req, res) => {
+    const conv = await assertMember(param(req.params.id), req.userId);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 30, 1), 100);
+    const q = req.query;
+    const around = isObjectId(q.around) ? q.around : undefined;
+    const after = isObjectId(q.after) ? q.after : undefined;
+    const before = isObjectId(q.before) ? q.before : undefined;
+
+    if (around) {
+      if (!(await Message.exists({ _id: around, conversation: conv._id }))) {
+        throw new HttpError(404, "Message not found");
+      }
+      const half = Math.ceil(limit / 2);
+      const [older, newer] = await Promise.all([
+        fetchMessages({ conversation: conv._id, _id: { $lte: around } }, -1, half + 1),
+        fetchMessages({ conversation: conv._id, _id: { $gt: around } }, 1, half + 1),
+      ]);
+      res.json({
+        messages: [...older.slice(0, half).reverse(), ...newer.slice(0, half)].map(toMessageDTO),
+        hasMore: older.length > half,
+        hasNewer: newer.length > half,
+      });
+      return;
+    }
+
+    if (after) {
+      const rows = await fetchMessages({ conversation: conv._id, _id: { $gt: after } }, 1, limit + 1);
+      res.json({ messages: rows.slice(0, limit).map(toMessageDTO), hasMore: true, hasNewer: rows.length > limit });
+      return;
+    }
+
+    const rows = await fetchMessages(
+      { conversation: conv._id, ...(before ? { _id: { $lt: before } } : {}) },
+      -1,
+      limit + 1,
+    );
+    res.json({
+      messages: rows.slice(0, limit).reverse().map(toMessageDTO),
+      hasMore: rows.length > limit,
+      hasNewer: false,
+    });
+  }),
+);
+
+router.get(
+  "/:id/search",
+  asyncHandler(async (req, res) => {
+    const conv = await assertMember(param(req.params.id), req.userId);
+    const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
+    if (q.length < 2) {
+      res.json([]);
+      return;
+    }
+    const rows = await fetchMessages(
+      {
+        conversation: conv._id,
+        deleted: false,
+        system: { $ne: true },
+        content: new RegExp(escapeRegex(q), "i"),
+      },
+      -1,
+      30,
+    );
+    res.json(rows.map(toMessageDTO));
+  }),
+);
+
+// Shared images and files, newest first.
+router.get(
+  "/:id/media",
+  asyncHandler(async (req, res) => {
+    const conv = await assertMember(param(req.params.id), req.userId);
+    const kind = req.query.kind === "image" || req.query.kind === "file" ? req.query.kind : undefined;
+    const rows = await fetchMessages(
+      {
+        conversation: conv._id,
+        deleted: false,
+        ...(kind ? { "attachment.kind": kind } : { "attachment.url": { $exists: true } }),
+      },
+      -1,
+      80,
+    );
+    res.json(rows.map(toMessageDTO));
+  }),
+);
+
+router.post(
+  "/:id/messages",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+    const { content, replyTo, attachmentId } = sendSchema.parse(req.body);
+
+    if (replyTo && !(await Message.exists({ _id: replyTo, conversation: conv._id }))) {
+      throw new HttpError(400, "The message you're replying to no longer exists");
+    }
+
+    let attachment: Record<string, unknown> | undefined;
+    if (attachmentId) {
+      const up = await Upload.findOne({ _id: attachmentId, owner: me }).lean<{
+        _id: unknown;
+        url: string;
+        name: string;
+        size: number;
+        mime: string;
+        kind: "image" | "file";
+      }>();
+      if (!up) throw new HttpError(400, "That attachment could not be found, please upload it again");
+      attachment = {
+        upload: up._id,
+        url: up.url,
+        name: up.name,
+        size: up.size,
+        mime: up.mime,
+        kind: up.kind,
+      };
+    }
+
+    const created = await Message.create({
+      conversation: conv._id,
+      sender: me,
+      content,
+      readBy: [me],
+      replyTo: replyTo ?? null,
+      ...(attachment ? { attachment } : {}),
+    });
+    await Conversation.updateOne({ _id: conv._id }, { lastMessage: created._id });
+
+    const dto = await loadMessageDTO(created._id);
+    // Everyone (including the sender's other tabs) gets it in real time.
+    emitToUsers(ids(conv), "message:new", dto);
+    res.status(201).json(dto);
+  }),
+);
+
+router.patch(
+  "/:id/messages/:messageId",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+    const messageId = param(req.params.messageId);
+    if (!isObjectId(messageId)) throw new HttpError(404, "Message not found");
+    const { content } = editSchema.parse(req.body);
+
+    const msg = await Message.findOne({ _id: messageId, conversation: conv._id });
+    if (!msg) throw new HttpError(404, "Message not found");
+    if (msg.sender.toString() !== me) throw new HttpError(403, "You can only edit your own messages");
+    if (msg.deleted || msg.system) throw new HttpError(400, "This message can't be edited");
+    if (!content && !msg.attachment) throw new HttpError(400, "Message cannot be empty");
+
+    if (content !== msg.content) {
+      msg.content = content;
+      msg.edited = true;
+      await msg.save();
+      emitToUsers(ids(conv), "message:updated", await loadMessageDTO(msg._id));
+    }
+    res.json(await loadMessageDTO(msg._id));
+  }),
+);
+
+// Toggle: reacting with the same emoji twice removes your reaction.
+router.post(
+  "/:id/messages/:messageId/reactions",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+    const messageId = param(req.params.messageId);
+    if (!isObjectId(messageId)) throw new HttpError(404, "Message not found");
+    const { emoji } = emojiSchema.parse(req.body);
+
+    const msg = await Message.findOne({ _id: messageId, conversation: conv._id })
+      .select("reactions deleted system")
+      .lean<{ deleted: boolean; system?: boolean; reactions?: { emoji: string; user: { toString(): string } }[] }>();
+    if (!msg) throw new HttpError(404, "Message not found");
+    if (msg.deleted || msg.system) throw new HttpError(400, "You can't react to this message");
+
+    const reactions = msg.reactions ?? [];
+    if (reactions.some((r) => r.emoji === emoji && r.user.toString() === me)) {
+      await Message.updateOne({ _id: messageId }, { $pull: { reactions: { emoji, user: me } } });
+    } else {
+      const distinct = new Set(reactions.map((r) => r.emoji));
+      if (!distinct.has(emoji) && distinct.size >= MAX_DISTINCT_REACTIONS) {
+        throw new HttpError(400, "This message has too many different reactions");
+      }
+      await Message.updateOne({ _id: messageId }, { $addToSet: { reactions: { emoji, user: me } } });
+    }
+
+    const dto = await loadMessageDTO(messageId);
+    emitToUsers(ids(conv), "message:updated", dto);
+    res.json(dto);
+  }),
+);
+
+router.post(
+  "/:id/read",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+
+    const result = await Message.updateMany(
+      { conversation: conv._id, sender: { $ne: me }, readBy: { $ne: me } },
+      { $addToSet: { readBy: me } },
+    );
+
+    if (result.modifiedCount > 0) {
+      emitToUsers(ids(conv), "messages:read", { conversationId: conv._id.toString(), userId: me }, me);
+    }
+    res.json({ ok: true });
+  }),
+);
+
+router.delete(
+  "/:id/messages/:messageId",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+    const messageId = param(req.params.messageId);
+    if (!isObjectId(messageId)) throw new HttpError(404, "Message not found");
+
+    const msg = await Message.findOne({ _id: messageId, conversation: conv._id });
+    if (!msg) throw new HttpError(404, "Message not found");
+    if (msg.sender.toString() !== me) throw new HttpError(403, "You can only delete your own messages");
+    if (msg.system) throw new HttpError(400, "This message can't be deleted");
+
+    if (!msg.deleted) {
+      const upload = msg.attachment?.upload;
+      msg.deleted = true;
+      msg.content = "";
+      msg.set("reactions", []);
+      msg.set("attachment", undefined);
+      await msg.save();
+      if (upload) {
+        // Best effort: the message is already gone for everyone.
+        const doc = await Upload.findByIdAndDelete(upload).lean<StoredDoc>();
+        if (doc) await removeFile(doc);
+      }
+    }
+
+    emitToUsers(ids(conv), "message:deleted", {
+      conversationId: conv._id.toString(),
+      messageId: msg._id.toString(),
+    });
+    res.json({ ok: true });
+  }),
+);
+
+export default router;

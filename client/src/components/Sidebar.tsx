@@ -1,0 +1,176 @@
+import { MessageCircle, Plus, Search, SquarePen, WifiOff } from "lucide-react";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { AccountMenu } from "@/components/AccountMenu";
+import { ConversationItem } from "@/components/ConversationItem";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { errorMessage } from "@/lib/api";
+import { conversationTitle } from "@/lib/conversation";
+import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/store/auth";
+import { useChatStore } from "@/store/chat";
+
+type Filter = "all" | "unread" | "groups";
+
+export function Sidebar({ activeId, onNewChat }: { activeId: string | null; onNewChat: () => void }) {
+  const user = useAuthStore((s) => s.user);
+  const conversations = useChatStore((s) => s.conversations);
+  const status = useChatStore((s) => s.conversationsStatus);
+  const connection = useChatStore((s) => s.connection);
+  const loadConversations = useChatStore((s) => s.loadConversations);
+
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+
+  const meId = user?.id ?? "";
+  const unreadChats = conversations.filter((c) => c.unreadCount > 0).length;
+  const groupChats = conversations.filter((c) => c.isGroup).length;
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return conversations.filter((c) => {
+      if (filter === "unread" && c.unreadCount === 0) return false;
+      if (filter === "groups" && !c.isGroup) return false;
+      return !q || conversationTitle(c, meId).toLowerCase().includes(q);
+    });
+  }, [conversations, query, filter, meId]);
+
+  if (!user) return null;
+
+  const chips: { id: Filter; label: string; count?: number }[] = [
+    { id: "all", label: "All" },
+    { id: "unread", label: "Unread", count: unreadChats },
+    { id: "groups", label: "Groups", count: groupChats },
+  ];
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-card">
+      <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-4">
+        <div className="flex items-center gap-2">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white md:hidden">
+            <MessageCircle className="h-5 w-5" />
+          </span>
+          <h1 className="text-xl font-semibold tracking-tight">
+            <span className="md:hidden">Chatter</span>
+            <span className="hidden md:inline">Chats</span>
+          </h1>
+        </div>
+        <div className="flex items-center gap-1">
+          <Button size="icon" variant="ghost" onClick={onNewChat} aria-label="New chat" className="rounded-full">
+            <SquarePen />
+          </Button>
+          <span className="md:hidden">
+            <AccountMenu />
+          </span>
+        </div>
+      </div>
+
+      {connection !== "connected" && (
+        <div
+          role="status"
+          className="mx-4 mb-2 flex items-center gap-2 rounded-lg bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+        >
+          <WifiOff className="h-3.5 w-3.5" />
+          {connection === "connecting" ? "Connecting…" : "Offline — reconnecting…"}
+        </div>
+      )}
+
+      <div className="relative px-4">
+        <Search className="pointer-events-none absolute left-7 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search conversations"
+          aria-label="Search conversations"
+          className="h-10 rounded-full border-transparent bg-secondary pl-9 focus-visible:bg-background"
+        />
+      </div>
+
+      <div className="flex gap-1.5 px-4 pb-2 pt-3" role="tablist" aria-label="Filter conversations">
+        {chips.map((chip) => (
+          <button
+            key={chip.id}
+            type="button"
+            role="tab"
+            aria-selected={filter === chip.id}
+            onClick={() => setFilter(chip.id)}
+            className={cn(
+              "flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              filter === chip.id
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "bg-secondary text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+            )}
+          >
+            {chip.label}
+            {!!chip.count && chip.count > 0 && (
+              <span
+                className={cn(
+                  "rounded-full px-1.5 text-[10px] font-semibold",
+                  filter === chip.id ? "bg-white/25" : "bg-background",
+                )}
+              >
+                {chip.count}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      <ScrollArea className="min-h-0 flex-1">
+        <nav className="space-y-0.5 px-2 pb-4" aria-label="Conversations">
+          {status === "loading" || status === "idle" ? (
+            <SidebarSkeleton />
+          ) : status === "error" && conversations.length === 0 ? (
+            <div className="px-4 py-10 text-center text-sm text-muted-foreground">
+              <p>Couldn't load your conversations.</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                onClick={() => loadConversations().catch((e) => toast.error(errorMessage(e)))}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : visible.length === 0 ? (
+            <div className="px-4 py-10 text-center text-sm text-muted-foreground">
+              {conversations.length === 0 ? (
+                <>
+                  <p className="font-medium text-foreground">No conversations yet</p>
+                  <p className="mt-1">Start one to see it here.</p>
+                  <Button size="sm" className="mt-4" onClick={onNewChat}>
+                    <Plus /> New chat
+                  </Button>
+                </>
+              ) : filter === "unread" && !query ? (
+                "You're all caught up 🎉"
+              ) : (
+                "No conversations match."
+              )}
+            </div>
+          ) : (
+            visible.map((c) => <ConversationItem key={c.id} conversation={c} meId={meId} active={c.id === activeId} />)
+          )}
+        </nav>
+      </ScrollArea>
+    </div>
+  );
+}
+
+function SidebarSkeleton() {
+  return (
+    <div className="space-y-1 px-1" aria-hidden>
+      {Array.from({ length: 6 }, (_, i) => (
+        <div key={i} className="flex animate-pulse items-center gap-3 px-2 py-2.5">
+          <div className="h-12 w-12 rounded-full bg-muted" />
+          <div className="flex-1 space-y-2">
+            <div className="h-3 w-1/2 rounded bg-muted" />
+            <div className="h-3 w-3/4 rounded bg-muted" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

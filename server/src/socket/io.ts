@@ -1,0 +1,27 @@
+import type { Server } from "socket.io";
+
+let io: Server | null = null;
+
+export const setIO = (server: Server) => {
+  io = server;
+};
+
+export const getIO = (): Server => {
+  if (!io) throw new Error("Socket.IO has not been initialised");
+  return io;
+};
+
+/** Every connected socket of a user joins this room, so one emit reaches all their tabs/devices. */
+export const userRoom = (userId: string) => `user:${userId}`;
+
+export function emitToUsers(
+  userIds: Iterable<string>,
+  event: string,
+  payload: unknown,
+  exceptUserId?: string,
+) {
+  const server = getIO();
+  for (const id of userIds) {
+    if (id !== exceptUserId) server.to(userRoom(id)).emit(event, payload);
+  }
+}

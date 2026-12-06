@@ -1,0 +1,25 @@
+# Render Blueprint: the API + Socket.IO server. The React client is deployed separately on Vercel.
+services:
+  - type: web
+    name: chatter-api
+    runtime: node
+    plan: free # free spins down after ~15 min idle (first request then takes ~50s). Use "starter" for always-on.
+    region: singapore # pick the region closest to your users and your MongoDB Atlas cluster
+    rootDir: .
+    # devDependencies (TypeScript) are needed to compile, so install them even though NODE_ENV=production.
+    buildCommand: npm ci --include=dev -w server && npm run build -w server
+    startCommand: npm run start -w server
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MONGO_URI
+        sync: false # paste your MongoDB Atlas connection string in the Render dashboard
+      - key: CLIENT_ORIGIN
+        sync: false # your Vercel URL, e.g. https://chatter.vercel.app (no trailing slash)
+      - key: CLOUDINARY_URL
+        sync: false # cloudinary://API_KEY:API_SECRET@CLOUD_NAME, from the Cloudinary dashboard

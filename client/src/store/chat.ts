@@ -1,0 +1,573 @@
+import { toast } from "sonner";
+import { create } from "zustand";
+import { api, errorMessage } from "@/lib/api";
+import { conversationTitle, messageSummary } from "@/lib/conversation";
+import type { Conversation, ConversationPatch, Message, MessagePage } from "@/lib/types";
+import { useAuthStore } from "./auth";
+
+const PAGE_SIZE = 30;
+const TYPING_TTL_MS = 5000;
+
+export interface Thread {
+  items: Message[]; // oldest -> newest, contiguous
+  hasMore: boolean; // older messages exist
+  /** Newer messages exist that aren't loaded (we jumped into the middle of history). */
+  hasNewer: boolean;
+  loading: boolean;
+  loaded: boolean;
+}
+
+export type ConnectionState = "connecting" | "connected" | "disconnected";
+
+/** Asks the open chat to scroll to a message and flash it. `nonce` makes repeat jumps re-trigger. */
+export interface FocusTarget {
+  conversationId: string;
+  messageId: string;
+  nonce: number;
+}
+
+interface SendPayload {
+  content: string;
+  replyTo?: string | null;
+  attachmentId?: string | null;
+}
+
+interface ChatState {
+  conversations: Conversation[];
+  conversationsStatus: "idle" | "loading" | "ready" | "error";
+  activeId: string | null;
+  threads: Record<string, Thread>;
+  typing: Record<string, string[]>; // conversationId -> userIds currently typing
+  online: Record<string, boolean>;
+  lastSeen: Record<string, string>;
+  connection: ConnectionState;
+  /** Composer context for the open conversation. */
+  replyTo: Message | null;
+  editing: Message | null;
+  focus: FocusTarget | null;
+
+  loadConversations: () => Promise<void>;
+  setActive: (id: string | null) => void;
+  loadThread: (id: string, force?: boolean) => Promise<void>;
+  loadOlder: (id: string) => Promise<void>;
+  loadNewer: (id: string) => Promise<void>;
+  jumpTo: (id: string, messageId: string) => Promise<void>;
+  jumpToLatest: (id: string) => Promise<void>;
+  /** `force` tells the server even when the local badge is 0 (a message just arrived in the open chat). */
+  markRead: (id: string, force?: boolean) => void;
+  sendMessage: (id: string, payload: SendPayload) => Promise<void>;
+  editMessage: (id: string, messageId: string, content: string) => Promise<void>;
+  deleteMessage: (id: string, messageId: string) => Promise<void>;
+  toggleReaction: (id: string, messageId: string, emoji: string) => Promise<void>;
+  setReplyTo: (m: Message | null) => void;
+  setEditing: (m: Message | null) => void;
+  startDirect: (userId: string) => Promise<string>;
+  createGroup: (name: string, participantIds: string[]) => Promise<string>;
+  renameGroup: (id: string, name: string) => Promise<void>;
+  addMembers: (id: string, userIds: string[]) => Promise<void>;
+  /** Remove someone (admin) or leave (own id). */
+  removeMember: (id: string, userId: string) => Promise<void>;
+  resync: () => Promise<void>;
+  reset: () => void;
+
+  // socket event handlers
+  setConnection: (state: ConnectionState) => void;
+  onMessage: (m: Message) => void;
+  onMessageUpdated: (m: Message) => void;
+  onRead: (p: { conversationId: string; userId: string }) => void;
+  onDeleted: (p: { conversationId: string; messageId: string }) => void;
+  onTyping: (p: { conversationId: string; userId: string; isTyping: boolean }) => void;
+  onPresenceList: (ids: string[]) => void;
+  onPresenceUpdate: (p: { userId: string; online: boolean; lastSeen?: string }) => void;
+  onConversationNew: (c: Conversation) => void;
+  onConversationUpdated: (p: ConversationPatch) => void;
+  onConversationRemoved: (p: { id: string }) => void;
+}
+
+const me = () => useAuthStore.getState().user?.id ?? "";
+const byRecent = (a: Conversation, b: Conversation) => b.updatedAt.localeCompare(a.updatedAt);
+const upsert = (list: Conversation[], conv: Conversation) =>
+  [...list.filter((c) => c.id !== conv.id), conv].sort(byRecent);
+
+const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const clearTypingTimers = () => {
+  typingTimers.forEach(clearTimeout);
+  typingTimers.clear();
+};
+
+const initial = {
+  conversations: [] as Conversation[],
+  conversationsStatus: "idle" as const,
+  activeId: null as string | null,
+  threads: {} as Record<string, Thread>,
+  typing: {} as Record<string, string[]>,
+  online: {} as Record<string, boolean>,
+  lastSeen: {} as Record<string, string>,
+  connection: "connecting" as ConnectionState,
+  replyTo: null as Message | null,
+  editing: null as Message | null,
+  focus: null as FocusTarget | null,
+};
+
+const emptyThread: Thread = { items: [], hasMore: false, hasNewer: false, loading: false, loaded: false };
+
+/** Quoted snapshots inside other messages follow edits and deletions of the original. */
+const refreshQuotes = (items: Message[], source: Message): Message[] =>
+  items.map((x) =>
+    x.replyTo?.id === source.id
+      ? {
+          ...x,
+          replyTo: {
+            ...x.replyTo,
+            content: source.deleted ? "" : source.content.slice(0, 140),
+            deleted: source.deleted,
+            attachmentKind: source.deleted ? null : (source.attachment?.kind ?? null),
+          },
+        }
+      : x,
+  );
+
+export const useChatStore = create<ChatState>((set, get) => ({
+  ...initial,
+
+  loadConversations: async () => {
+    if (get().conversationsStatus === "idle") set({ conversationsStatus: "loading" });
+    try {
+      const conversations = await api.get<Conversation[]>("/conversations");
+      set({ conversations: conversations.sort(byRecent), conversationsStatus: "ready" });
+      const { activeId } = get();
+      if (activeId) get().markRead(activeId);
+    } catch (err) {
+      if (get().conversationsStatus !== "ready") set({ conversationsStatus: "error" });
+      throw err;
+    }
+  },
+
+  setActive: (id) => {
+    set({ activeId: id, replyTo: null, editing: null, focus: null });
+    if (!id) return;
+    get()
+      .loadThread(id)
+      .catch((err) => toast.error(errorMessage(err)));
+    get().markRead(id);
+  },
+
+  loadThread: async (id, force = false) => {
+    const existing = get().threads[id];
+    if (existing && (existing.loading || (existing.loaded && !force))) return;
+
+    set((s) => ({
+      threads: { ...s.threads, [id]: { ...(existing ?? emptyThread), loading: true } },
+    }));
+
+    try {
+      const page = await api.get<MessagePage>(`/conversations/${id}/messages?limit=${PAGE_SIZE}`);
+      set((s) => {
+        const current = s.threads[id]?.items ?? [];
+        const newestFetched = page.messages.at(-1)?.id;
+        // Keep anything that arrived over the socket while the request was in flight.
+        const extra = current.filter(
+          (m) =>
+            !page.messages.some((p) => p.id === m.id) &&
+            (newestFetched === undefined || m.id > newestFetched),
+        );
+        return {
+          threads: {
+            ...s.threads,
+            [id]: {
+              items: [...page.messages, ...extra],
+              hasMore: page.hasMore,
+              hasNewer: false,
+              loading: false,
+              loaded: true,
+            },
+          },
+        };
+      });
+    } catch (err) {
+      set((s) => {
+        const t = s.threads[id];
+        return t ? { threads: { ...s.threads, [id]: { ...t, loading: false } } } : s;
+      });
+      throw err;
+    }
+  },
+
+  loadOlder: async (id) => {
+    const t = get().threads[id];
+    const oldest = t?.items[0];
+    if (!t || t.loading || !t.hasMore || !oldest) return;
+
+    set((s) => ({ threads: { ...s.threads, [id]: { ...t, loading: true } } }));
+    try {
+      const page = await api.get<MessagePage>(
+        `/conversations/${id}/messages?limit=${PAGE_SIZE}&before=${oldest.id}`,
+      );
+      set((s) => {
+        const cur = s.threads[id];
+        if (!cur) return s;
+        const known = new Set(cur.items.map((m) => m.id));
+        const older = page.messages.filter((m) => !known.has(m.id));
+        return {
+          threads: {
+            ...s.threads,
+            [id]: { ...cur, items: [...older, ...cur.items], hasMore: page.hasMore, loading: false },
+          },
+        };
+      });
+    } catch (err) {
+      set((s) => {
+        const cur = s.threads[id];
+        return cur ? { threads: { ...s.threads, [id]: { ...cur, loading: false } } } : s;
+      });
+      throw err;
+    }
+  },
+
+  loadNewer: async (id) => {
+    const t = get().threads[id];
+    const newest = t?.items.at(-1);
+    if (!t || t.loading || !t.hasNewer || !newest) return;
+
+    set((s) => ({ threads: { ...s.threads, [id]: { ...t, loading: true } } }));
+    try {
+      const page = await api.get<MessagePage>(
+        `/conversations/${id}/messages?limit=${PAGE_SIZE}&after=${newest.id}`,
+      );
+      set((s) => {
+        const cur = s.threads[id];
+        if (!cur) return s;
+        const known = new Set(cur.items.map((m) => m.id));
+        const newer = page.messages.filter((m) => !known.has(m.id));
+        return {
+          threads: {
+            ...s.threads,
+            [id]: { ...cur, items: [...cur.items, ...newer], hasNewer: page.hasNewer, loading: false },
+          },
+        };
+      });
+    } catch (err) {
+      set((s) => {
+        const cur = s.threads[id];
+        return cur ? { threads: { ...s.threads, [id]: { ...cur, loading: false } } } : s;
+      });
+      throw err;
+    }
+  },
+
+  jumpTo: async (id, messageId) => {
+    const focus = () => set({ focus: { conversationId: id, messageId, nonce: Date.now() } });
+    if (get().threads[id]?.items.some((m) => m.id === messageId)) {
+      focus();
+      return;
+    }
+    // Not loaded: replace the thread with a window around the message.
+    const page = await api.get<MessagePage>(
+      `/conversations/${id}/messages?around=${messageId}&limit=${PAGE_SIZE}`,
+    );
+    set((s) => ({
+      threads: {
+        ...s.threads,
+        [id]: { items: page.messages, hasMore: page.hasMore, hasNewer: page.hasNewer, loading: false, loaded: true },
+      },
+      focus: { conversationId: id, messageId, nonce: Date.now() },
+    }));
+  },
+
+  jumpToLatest: async (id) => {
+    await get().loadThread(id, true);
+    get().markRead(id);
+  },
+
+  markRead: (id, force = false) => {
+    const conv = get().conversations.find((c) => c.id === id);
+    if (!conv || (conv.unreadCount === 0 && !force)) return;
+    if (conv.unreadCount !== 0) {
+      set((s) => ({
+        conversations: s.conversations.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c)),
+      }));
+    }
+    api.post(`/conversations/${id}/read`).catch(() => {
+      // Restore the badge so the next open retries.
+      set((s) => ({
+        conversations: s.conversations.map((c) =>
+          c.id === id && c.unreadCount === 0 ? { ...c, unreadCount: conv.unreadCount } : c,
+        ),
+      }));
+    });
+  },
+
+  sendMessage: async (id, payload) => {
+    const message = await api.post<Message>(`/conversations/${id}/messages`, payload);
+    get().onMessage(message); // de-duplicated against the socket echo
+  },
+
+  editMessage: async (id, messageId, content) => {
+    const message = await api.patch<Message>(`/conversations/${id}/messages/${messageId}`, { content });
+    get().onMessageUpdated(message);
+  },
+
+  deleteMessage: async (id, messageId) => {
+    await api.delete(`/conversations/${id}/messages/${messageId}`);
+    get().onDeleted({ conversationId: id, messageId });
+  },
+
+  toggleReaction: async (id, messageId, emoji) => {
+    const message = await api.post<Message>(`/conversations/${id}/messages/${messageId}/reactions`, { emoji });
+    get().onMessageUpdated(message);
+  },
+
+  setReplyTo: (replyTo) => set({ replyTo, editing: null }),
+  setEditing: (editing) => set({ editing, replyTo: null }),
+
+  startDirect: async (userId) => {
+    const conv = await api.post<Conversation>("/conversations", { userId });
+    set((s) => ({ conversations: upsert(s.conversations, conv) }));
+    return conv.id;
+  },
+
+  createGroup: async (name, participantIds) => {
+    const conv = await api.post<Conversation>("/conversations", { name, participantIds });
+    set((s) => ({ conversations: upsert(s.conversations, conv) }));
+    return conv.id;
+  },
+
+  renameGroup: async (id, name) => {
+    const conv = await api.patch<Conversation>(`/conversations/${id}`, { name });
+    get().onConversationUpdated(conv);
+  },
+
+  addMembers: async (id, userIds) => {
+    const conv = await api.post<Conversation>(`/conversations/${id}/members`, { userIds });
+    get().onConversationUpdated(conv);
+  },
+
+  removeMember: async (id, userId) => {
+    await api.delete(`/conversations/${id}/members/${userId}`);
+    if (userId === me()) {
+      get().onConversationRemoved({ id }); // leaving: drop it right away
+    } else {
+      set((s) => ({
+        conversations: s.conversations.map((c) =>
+          c.id === id ? { ...c, participants: c.participants.filter((p) => p.id !== userId) } : c,
+        ),
+      }));
+    }
+  },
+
+  resync: async () => {
+    const { activeId, threads } = get();
+    try {
+      await get().loadConversations();
+      // Don't yank someone out of the history they jumped into.
+      if (activeId && !threads[activeId]?.hasNewer) await get().loadThread(activeId, true);
+    } catch {
+      /* the next reconnect or user action will retry */
+    }
+  },
+
+  reset: () => {
+    clearTypingTimers();
+    set({ ...initial });
+  },
+
+  /* ---------------------------- socket handlers ---------------------------- */
+
+  setConnection: (connection) => set({ connection }),
+
+  onMessage: (msg) => {
+    const myId = me();
+    const s = get();
+    const conv = s.conversations.find((c) => c.id === msg.conversation);
+
+    if (!conv) {
+      // Someone started a chat with us: fetch it (its unread count already includes this message).
+      api
+        .get<Conversation>(`/conversations/${msg.conversation}`)
+        .then((c) => get().onConversationNew(c))
+        .catch(() => undefined);
+      return;
+    }
+
+    const thread = s.threads[conv.id];
+    const detached = thread?.hasNewer ?? false; // looking at old history: new messages are "unseen"
+    const fromMe = msg.sender === myId;
+    const isActive = s.activeId === conv.id;
+    const viewing = isActive && document.visibilityState === "visible" && !detached;
+    const alreadyKnown = thread?.items.some((m) => m.id === msg.id) ?? false;
+    const isNew = !alreadyKnown && conv.lastMessage?.id !== msg.id;
+    const counts = !fromMe && !msg.system; // system notices never become unread
+
+    set((state) => {
+      const t = state.threads[conv.id];
+      return {
+        conversations: state.conversations
+          .map((c) =>
+            c.id === conv.id
+              ? {
+                  ...c,
+                  lastMessage: msg,
+                  updatedAt: msg.createdAt,
+                  unreadCount: counts && !viewing && isNew ? c.unreadCount + 1 : c.unreadCount,
+                }
+              : c,
+          )
+          .sort(byRecent),
+        threads:
+          t && !t.hasNewer && !t.items.some((m) => m.id === msg.id)
+            ? { ...state.threads, [conv.id]: { ...t, items: [...t.items, msg] } }
+            : state.threads,
+      };
+    });
+
+    // Stop showing "typing…" as soon as their message lands.
+    get().onTyping({ conversationId: conv.id, userId: msg.sender, isTyping: false });
+
+    if (counts && isNew) {
+      if (viewing) {
+        // The badge was never incremented for this message, so force the server call.
+        get().markRead(conv.id, true);
+      } else if (!isActive && document.visibilityState === "visible") {
+        const sender = conv.participants.find((p) => p.id === msg.sender);
+        const name = msg.senderName ?? sender?.displayName ?? "New message";
+        toast(conv.isGroup ? conversationTitle(conv, myId) : name, {
+          description: conv.isGroup ? `${name.split(" ")[0]}: ${messageSummary(msg)}` : messageSummary(msg),
+        });
+      }
+    }
+  },
+
+  onMessageUpdated: (msg) =>
+    set((s) => {
+      const t = s.threads[msg.conversation];
+      return {
+        threads: t
+          ? {
+              ...s.threads,
+              [msg.conversation]: {
+                ...t,
+                items: refreshQuotes(
+                  t.items.map((m) => (m.id === msg.id ? msg : m)),
+                  msg,
+                ),
+              },
+            }
+          : s.threads,
+        conversations: s.conversations.map((c) =>
+          c.id === msg.conversation && c.lastMessage?.id === msg.id ? { ...c, lastMessage: msg } : c,
+        ),
+        // Keep the composer's quote/edit target current too.
+        replyTo: s.replyTo?.id === msg.id ? msg : s.replyTo,
+      };
+    }),
+
+  onRead: ({ conversationId, userId }) =>
+    set((s) => {
+      const t = s.threads[conversationId];
+      if (!t) return s;
+      return {
+        threads: {
+          ...s.threads,
+          [conversationId]: {
+            ...t,
+            items: t.items.map((m) =>
+              m.sender !== userId && !m.readBy.includes(userId) ? { ...m, readBy: [...m.readBy, userId] } : m,
+            ),
+          },
+        },
+      };
+    }),
+
+  onDeleted: ({ conversationId, messageId }) =>
+    set((s) => {
+      const myId = me();
+      const t = s.threads[conversationId];
+      const conv = s.conversations.find((c) => c.id === conversationId);
+      const target =
+        t?.items.find((m) => m.id === messageId) ??
+        (conv?.lastMessage?.id === messageId ? conv.lastMessage : undefined);
+      const wasUnread = !!target && !target.deleted && target.sender !== myId && !target.readBy.includes(myId);
+      const wipe = (m: Message): Message =>
+        m.id === messageId ? { ...m, deleted: true, content: "", reactions: [], attachment: null } : m;
+
+      return {
+        threads: t
+          ? {
+              ...s.threads,
+              [conversationId]: {
+                ...t,
+                items: refreshQuotes(
+                  t.items.map(wipe),
+                  { ...(target ?? ({} as Message)), id: messageId, deleted: true, content: "", attachment: null } as Message,
+                ),
+              },
+            }
+          : s.threads,
+        conversations: s.conversations.map((c) =>
+          c.id === conversationId
+            ? {
+                ...c,
+                lastMessage: c.lastMessage ? wipe(c.lastMessage) : null,
+                unreadCount: wasUnread ? Math.max(0, c.unreadCount - 1) : c.unreadCount,
+              }
+            : c,
+        ),
+        editing: s.editing?.id === messageId ? null : s.editing,
+        replyTo: s.replyTo?.id === messageId ? null : s.replyTo,
+      };
+    }),
+
+  onTyping: ({ conversationId, userId, isTyping }) => {
+    const key = `${conversationId}:${userId}`;
+    const existing = typingTimers.get(key);
+    if (existing) clearTimeout(existing);
+    typingTimers.delete(key);
+
+    const remove = () =>
+      set((s) => {
+        const list = s.typing[conversationId];
+        if (!list?.includes(userId)) return s;
+        return { typing: { ...s.typing, [conversationId]: list.filter((id) => id !== userId) } };
+      });
+
+    if (!isTyping) return remove();
+
+    set((s) => {
+      const list = s.typing[conversationId] ?? [];
+      return list.includes(userId) ? s : { typing: { ...s.typing, [conversationId]: [...list, userId] } };
+    });
+    // Safety net in case the "stopped typing" event is lost.
+    typingTimers.set(key, setTimeout(remove, TYPING_TTL_MS));
+  },
+
+  onPresenceList: (ids) => set({ online: Object.fromEntries(ids.map((id) => [id, true])) }),
+
+  onPresenceUpdate: ({ userId, online, lastSeen }) =>
+    set((s) => ({
+      online: { ...s.online, [userId]: online },
+      lastSeen: lastSeen ? { ...s.lastSeen, [userId]: lastSeen } : s.lastSeen,
+    })),
+
+  onConversationNew: (conv) => set((s) => ({ conversations: upsert(s.conversations, conv) })),
+
+  onConversationUpdated: (patch) =>
+    set((s) => ({
+      conversations: s.conversations.map((c) =>
+        c.id === patch.id
+          ? { ...c, name: patch.name, admin: patch.admin, participants: patch.participants }
+          : c,
+      ),
+    })),
+
+  onConversationRemoved: ({ id }) => {
+    const conv = get().conversations.find((c) => c.id === id);
+    if (!conv) return; // already handled locally (we left on purpose)
+    set((s) => {
+      const { [id]: _gone, ...threads } = s.threads;
+      return { conversations: s.conversations.filter((c) => c.id !== id), threads };
+    });
+    if (get().activeId === id || document.visibilityState === "visible") {
+      toast(`You were removed from “${conv.name ?? "a group"}”`);
+    }
+  },
+}));
