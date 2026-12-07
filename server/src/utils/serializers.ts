@@ -13,15 +13,20 @@ export const toUserDTO = (u: UserLean) => ({
   username: u.username,
   displayName: u.displayName,
   lastSeen: u.lastSeen?.toISOString(),
+  isPrivate: Boolean(u.isPrivate),
 });
 
 const isNamed = (v: unknown): v is NamedRef =>
   typeof v === "object" && v !== null && "displayName" in v;
-const refId = (v: Types.ObjectId | NamedRef) => (isNamed(v) ? v._id : v).toString();
-const refName = (v: Types.ObjectId | NamedRef) => (isNamed(v) ? v.displayName : undefined);
+const refId = (v: Types.ObjectId | NamedRef) =>
+  (isNamed(v) ? v._id : v).toString();
+const refName = (v: Types.ObjectId | NamedRef) =>
+  isNamed(v) ? v.displayName : undefined;
 
 const toAttachmentDTO = (a?: AttachmentLean | null) =>
-  a ? { url: a.url, name: a.name, size: a.size, mime: a.mime, kind: a.kind } : null;
+  a
+    ? { url: a.url, name: a.name, size: a.size, mime: a.mime, kind: a.kind }
+    : null;
 
 function groupReactions(list: { emoji: string; user: Types.ObjectId }[] = []) {
   const byEmoji = new Map<string, string[]>();
@@ -65,12 +70,17 @@ export const toMessageDTO = (m: MessageLean) => ({
   createdAt: m.createdAt.toISOString(),
 });
 
-export const toConversationDTO = (c: ConversationLean, unreadCount: number) => ({
+export const toConversationDTO = (
+  c: ConversationLean,
+  unreadCount: number,
+) => ({
   id: c._id.toString(),
   isGroup: c.isGroup,
   name: c.name,
   admin: c.admin?.toString(),
   createdBy: c.createdBy.toString(),
+  status: c.status ?? "active",
+  requester: c.requester?.toString(),
   participants: c.participants.map(toUserDTO),
   lastMessage: c.lastMessage ? toMessageDTO(c.lastMessage) : null,
   unreadCount,

@@ -1,4 +1,13 @@
-import { ArrowDown, ArrowLeft, Info, Loader2, Lock, MessageSquareText, Paperclip, Search } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  Info,
+  Loader2,
+  Lock,
+  MessageSquareText,
+  Paperclip,
+  Search,
+} from "lucide-react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -30,7 +39,9 @@ interface Props {
 export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
   const navigate = useNavigate();
   const meId = useAuthStore((s) => s.user?.id ?? "");
-  const conv = useChatStore((s) => s.conversations.find((c) => c.id === conversationId));
+  const conv = useChatStore((s) =>
+    s.conversations.find((c) => c.id === conversationId),
+  );
   const thread = useChatStore((s) => s.threads[conversationId]);
   const typingIds = useChatStore((s) => s.typing[conversationId]) ?? EMPTY;
   const focus = useChatStore((s) => s.focus);
@@ -45,7 +56,9 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
   const openImage = useLightbox((s) => s.open);
 
   const otherId = conv && !conv.isGroup ? otherUser(conv, meId)?.id : undefined;
-  const otherOnline = useChatStore((s) => (otherId ? !!s.online[otherId] : false));
+  const otherOnline = useChatStore((s) =>
+    otherId ? !!s.online[otherId] : false,
+  );
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -83,7 +96,8 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
     const viewport = viewportRef.current;
     if (!content || !viewport || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
-      if (stickToBottom.current && heightBeforePrepend.current === null) viewport.scrollTop = viewport.scrollHeight;
+      if (stickToBottom.current && heightBeforePrepend.current === null)
+        viewport.scrollTop = viewport.scrollHeight;
     });
     ro.observe(content);
     return () => ro.disconnect();
@@ -131,7 +145,9 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
   const scrollToLatest = () => {
     if (thread?.hasNewer) {
       stickToBottom.current = true;
-      jumpToLatest(conversationId).catch((err) => toast.error(errorMessage(err)));
+      jumpToLatest(conversationId).catch((err) =>
+        toast.error(errorMessage(err)),
+      );
       return;
     }
     const el = viewportRef.current;
@@ -148,30 +164,42 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
   }, [items, conv?.participants]);
   const namesRef = useRef(names);
   namesRef.current = names;
-  const nameOf = useCallback((id: string) => namesRef.current.get(id) ?? "Former member", []);
+  const nameOf = useCallback(
+    (id: string) => namesRef.current.get(id) ?? "Former member",
+    [],
+  );
 
   const onReply = useCallback((m: Message) => setReplyTo(m), [setReplyTo]);
   const onEdit = useCallback((m: Message) => setEditing(m), [setEditing]);
   const onDelete = useCallback(
     (m: Message) => {
-      deleteMessage(conversationId, m.id).catch((err) => toast.error(errorMessage(err)));
+      deleteMessage(conversationId, m.id).catch((err) =>
+        toast.error(errorMessage(err)),
+      );
     },
     [deleteMessage, conversationId],
   );
   const onReact = useCallback(
     (m: Message, emoji: string) => {
-      toggleReaction(conversationId, m.id, emoji).catch((err) => toast.error(errorMessage(err)));
+      toggleReaction(conversationId, m.id, emoji).catch((err) =>
+        toast.error(errorMessage(err)),
+      );
     },
     [toggleReaction, conversationId],
   );
   const onJump = useCallback(
     (messageId: string) => {
-      jumpTo(conversationId, messageId).catch((err) => toast.error(errorMessage(err)));
+      jumpTo(conversationId, messageId).catch((err) =>
+        toast.error(errorMessage(err)),
+      );
     },
     [jumpTo, conversationId],
   );
 
-  const rows = useMemo(() => (conv && items ? buildRows(items, conv, meId) : []), [items, conv, meId]);
+  const rows = useMemo(
+    () => (conv && items ? buildRows(items, conv, meId) : []),
+    [items, conv, meId],
+  );
 
   if (!conv) return null;
 
@@ -179,16 +207,21 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
   const sentIntro =
     conv.status === "pending" &&
     conv.requester === meId &&
-    (conv.lastMessage?.sender === meId || (items ?? []).some((m) => m.sender === meId && !m.system));
+    (conv.lastMessage?.sender === meId ||
+      (items ?? []).some((m) => m.sender === meId && !m.system));
 
   const title = conversationTitle(conv, meId);
   const otherPrivate = !conv.isGroup && !!otherUser(conv, meId)?.isPrivate;
   const typingNames = typingIds
-    .map((id) => conv.participants.find((p) => p.id === id)?.displayName.split(" ")[0])
+    .map(
+      (id) =>
+        conv.participants.find((p) => p.id === id)?.displayName.split(" ")[0],
+    )
     .filter((n): n is string => !!n);
   const showJump = !nearBottom || !!thread?.hasNewer;
 
-  const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+  const hasFiles = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer.types).includes("Files");
 
   return (
     <div
@@ -203,7 +236,8 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
         if (hasFiles(e)) e.preventDefault();
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+          setDragging(false);
       }}
       onDrop={(e) => {
         if (!hasFiles(e)) return;
@@ -213,7 +247,13 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
       }}
     >
       <header className="flex items-center gap-2 border-b bg-card/90 px-3 py-2.5 backdrop-blur">
-        <Button size="icon" variant="ghost" className="md:hidden" onClick={() => navigate("/")} aria-label="Back to conversations">
+        <Button
+          size="icon"
+          variant="ghost"
+          className="md:hidden"
+          onClick={() => navigate("/")}
+          aria-label="Back to conversations"
+        >
           <ArrowLeft />
         </Button>
         <button
@@ -232,7 +272,12 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
           <div className="min-w-0">
             <h2 className="flex items-center gap-1 truncate text-sm font-semibold">
               <span className="truncate">{title}</span>
-              {!conv.isGroup && otherPrivate && <Lock className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="Private account" />}
+              {!conv.isGroup && otherPrivate && (
+                <Lock
+                  className="h-3 w-3 shrink-0 text-muted-foreground"
+                  aria-label="Private account"
+                />
+              )}
             </h2>
             <HeaderStatus conv={conv} meId={meId} typingNames={typingNames} />
           </div>
@@ -240,7 +285,10 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
         <Button
           size="icon"
           variant="ghost"
-          className={cn("shrink-0", searchOpen && "bg-accent text-accent-foreground")}
+          className={cn(
+            "shrink-0",
+            searchOpen && "bg-accent text-accent-foreground",
+          )}
           onClick={() => setSearchOpen((o) => !o)}
           aria-label="Search in conversation"
           aria-pressed={searchOpen}
@@ -251,7 +299,10 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
         <Button
           size="icon"
           variant="ghost"
-          className={cn("shrink-0", infoOpen && "bg-accent text-accent-foreground")}
+          className={cn(
+            "shrink-0",
+            infoOpen && "bg-accent text-accent-foreground",
+          )}
           onClick={onToggleInfo}
           aria-label="Toggle details panel"
           aria-pressed={infoOpen}
@@ -275,27 +326,44 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
       )}
 
       <div className="relative min-h-0 flex-1">
-        <ScrollArea className="chat-bg h-full" viewportRef={viewportRef} onViewportScroll={onScroll}>
-          <div ref={contentRef} className="mx-auto flex min-h-full max-w-3xl flex-col px-3 py-4 sm:px-6">
+        <ScrollArea
+          className="chat-bg h-full"
+          viewportRef={viewportRef}
+          onViewportScroll={onScroll}
+        >
+          <div
+            ref={contentRef}
+            className="mx-auto flex min-h-full max-w-3xl flex-col px-3 py-4 sm:px-6"
+          >
             {thread?.loading && thread.items.length > 0 && (
-              <div className="flex justify-center py-2 text-muted-foreground" role="status">
+              <div
+                className="flex justify-center py-2 text-muted-foreground"
+                role="status"
+              >
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span className="sr-only">Loading messages</span>
               </div>
             )}
             {thread && !thread.hasMore && thread.items.length > 0 && (
-              <p className="py-2 text-center text-xs text-muted-foreground">Beginning of the conversation</p>
+              <p className="py-2 text-center text-xs text-muted-foreground">
+                Beginning of the conversation
+              </p>
             )}
 
             {!thread || (!thread.loaded && thread.items.length === 0) ? (
-              <div className="flex flex-1 items-center justify-center text-muted-foreground" role="status">
+              <div
+                className="flex flex-1 items-center justify-center text-muted-foreground"
+                role="status"
+              >
                 <Loader2 className="h-5 w-5 animate-spin" />
                 <span className="sr-only">Loading messages</span>
               </div>
             ) : thread.items.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-muted-foreground">
                 <MessageSquareText className="h-8 w-8" />
-                <p className="text-sm">No messages yet. Say hello to {title}!</p>
+                <p className="text-sm">
+                  No messages yet. Say hello to {title}!
+                </p>
               </div>
             ) : (
               rows.map((row) =>
@@ -339,7 +407,11 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
             variant="secondary"
             onClick={scrollToLatest}
             className="absolute bottom-4 right-5 z-20 h-10 w-10 rounded-full border shadow-lg animate-in fade-in zoom-in-95"
-            aria-label={conv.unreadCount > 0 ? `Jump to latest, ${conv.unreadCount} new` : "Jump to latest"}
+            aria-label={
+              conv.unreadCount > 0
+                ? `Jump to latest, ${conv.unreadCount} new`
+                : "Jump to latest"
+            }
           >
             <ArrowDown />
             {conv.unreadCount > 0 && (
@@ -351,7 +423,8 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
         )}
       </div>
 
-      {conv.status === "declined" || (conv.status === "pending" && (conv.requester !== meId || sentIntro)) ? (
+      {conv.status === "declined" ||
+      (conv.status === "pending" && (conv.requester !== meId || sentIntro)) ? (
         <RequestBar conv={conv} meId={meId} />
       ) : (
         <>
@@ -370,7 +443,9 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
           <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-primary px-12 py-10 text-primary">
             <Paperclip className="h-8 w-8" />
             <p className="text-sm font-semibold">Drop files to attach</p>
-            <p className="text-xs text-muted-foreground">Up to 5 files, 10 MB each</p>
+            <p className="text-xs text-muted-foreground">
+              Up to 5 files, 10 MB each
+            </p>
           </div>
         </div>
       )}
@@ -378,10 +453,20 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
   );
 }
 
-function HeaderStatus({ conv, meId, typingNames }: { conv: Conversation; meId: string; typingNames: string[] }) {
+function HeaderStatus({
+  conv,
+  meId,
+  typingNames,
+}: {
+  conv: Conversation;
+  meId: string;
+  typingNames: string[];
+}) {
   const other = conv.isGroup ? undefined : otherUser(conv, meId);
   const online = useChatStore((s) => (other ? !!s.online[other.id] : false));
-  const lastSeen = useChatStore((s) => (other ? s.lastSeen[other.id] : undefined)) ?? other?.lastSeen;
+  const lastSeen =
+    useChatStore((s) => (other ? s.lastSeen[other.id] : undefined)) ??
+    other?.lastSeen;
 
   let text: string;
   let highlight = false;
@@ -389,7 +474,9 @@ function HeaderStatus({ conv, meId, typingNames }: { conv: Conversation; meId: s
     text = conv.isGroup ? `${typingNames.join(", ")} typing…` : "typing…";
     highlight = true;
   } else if (conv.isGroup) {
-    text = conv.participants.map((p) => (p.id === meId ? "You" : p.displayName)).join(", ");
+    text = conv.participants
+      .map((p) => (p.id === meId ? "You" : p.displayName))
+      .join(", ");
   } else if (online) {
     text = "online";
     highlight = true;
@@ -398,7 +485,13 @@ function HeaderStatus({ conv, meId, typingNames }: { conv: Conversation; meId: s
   }
 
   return (
-    <p className={highlight ? "truncate text-xs font-medium text-primary" : "truncate text-xs text-muted-foreground"}>
+    <p
+      className={
+        highlight
+          ? "truncate text-xs font-medium text-primary"
+          : "truncate text-xs text-muted-foreground"
+      }
+    >
       {text}
     </p>
   );
@@ -406,7 +499,11 @@ function HeaderStatus({ conv, meId, typingNames }: { conv: Conversation; meId: s
 
 function TypingIndicator({ names }: { names: string[] }) {
   return (
-    <div className="mt-3 flex items-center gap-2" role="status" aria-label={`${names.join(", ")} typing`}>
+    <div
+      className="mt-3 flex items-center gap-2"
+      role="status"
+      aria-label={`${names.join(", ")} typing`}
+    >
       <div className="flex items-center gap-1 rounded-2xl border bg-card px-3 py-3 shadow-sm">
         {[0, 1, 2].map((i) => (
           <span
@@ -440,7 +537,8 @@ const sameRun = (a: Message | undefined, b: Message | undefined) =>
   !b.system &&
   a.sender === b.sender &&
   sameDay(a.createdAt, b.createdAt) &&
-  Math.abs(new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) <= CLUSTER_GAP_MS;
+  Math.abs(new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) <=
+    CLUSTER_GAP_MS;
 
 function buildRows(items: Message[], conv: Conversation, meId: string): Row[] {
   const rows: Row[] = [];
@@ -450,7 +548,11 @@ function buildRows(items: Message[], conv: Conversation, meId: string): Row[] {
     const prev = items[i - 1];
     const next = items[i + 1];
     if (!prev || !sameDay(prev.createdAt, message.createdAt)) {
-      rows.push({ type: "day", key: `day-${message.id}`, label: formatDayLabel(message.createdAt) });
+      rows.push({
+        type: "day",
+        key: `day-${message.id}`,
+        label: formatDayLabel(message.createdAt),
+      });
     }
 
     rows.push({

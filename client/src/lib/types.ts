@@ -3,6 +3,8 @@ export interface User {
   username: string;
   displayName: string;
   lastSeen?: string;
+  /** Private accounts: new people must send a request that the owner accepts. */
+  isPrivate?: boolean;
 }
 
 export interface Reaction {
@@ -56,12 +58,17 @@ export interface ConversationPatch {
   participants: User[];
 }
 
+export type ConversationStatus = "active" | "pending" | "declined";
+
 export interface Conversation {
   id: string;
   isGroup: boolean;
   name?: string;
   admin?: string;
   createdBy: string;
+  /** 1:1 chats with a private account start "pending" until the other person accepts. */
+  status: ConversationStatus;
+  requester?: string;
   participants: User[];
   lastMessage: Message | null;
   unreadCount: number;

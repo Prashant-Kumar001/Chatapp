@@ -1,4 +1,13 @@
-import { FileText, Loader2, Paperclip, Pencil, Reply, SendHorizontal, Smile, X } from "lucide-react";
+import {
+  FileText,
+  Loader2,
+  Paperclip,
+  Pencil,
+  Reply,
+  SendHorizontal,
+  Smile,
+  X,
+} from "lucide-react";
 import {
   forwardRef,
   useCallback,
@@ -11,7 +20,11 @@ import {
 import { toast } from "sonner";
 import { EmojiPicker } from "@/components/EmojiPicker";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/api";
 import { messageSummary } from "@/lib/conversation";
@@ -45,10 +58,10 @@ export interface ComposerHandle {
 
 let keyCounter = 0;
 
-export const Composer = forwardRef<ComposerHandle, { conversationId: string; intro?: boolean }>(function Composer(
-  { conversationId, intro = false },
-  ref,
-) {
+export const Composer = forwardRef<
+  ComposerHandle,
+  { conversationId: string; intro?: boolean }
+>(function Composer({ conversationId, intro = false }, ref) {
   const meId = useAuthStore((s) => s.user?.id ?? "");
   const limit = intro ? INTRO_MAX_CHARS : MAX_LENGTH;
   const sendMessage = useChatStore((s) => s.sendMessage);
@@ -66,7 +79,9 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string; int
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const typingRef = useRef(false);
-  const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   const pendingRef = useRef<Pending[]>([]);
   pendingRef.current = pending;
 
@@ -123,7 +138,9 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string; int
 
   /* ---- attachments ---- */
   const patchPending = useCallback((key: string, patch: Partial<Pending>) => {
-    setPending((prev) => prev.map((p) => (p.key === key ? { ...p, ...patch } : p)));
+    setPending((prev) =>
+      prev.map((p) => (p.key === key ? { ...p, ...patch } : p)),
+    );
   }, []);
 
   const addFiles = useCallback(
@@ -137,7 +154,8 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string; int
         return;
       }
       const room = MAX_PENDING - pendingRef.current.length;
-      if (files.length > room) toast.error(`You can attach up to ${MAX_PENDING} files at a time`);
+      if (files.length > room)
+        toast.error(`You can attach up to ${MAX_PENDING} files at a time`);
 
       for (const file of files.slice(0, Math.max(room, 0))) {
         if (file.size > MAX_UPLOAD_BYTES) {
@@ -149,19 +167,25 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string; int
           continue;
         }
         const key = `f${++keyCounter}`;
-        const handle = uploadFile(file, (fraction) => patchPending(key, { progress: fraction }));
+        const handle = uploadFile(file, (fraction) =>
+          patchPending(key, { progress: fraction }),
+        );
         const entry: Pending = {
           key,
           file,
-          previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined,
+          previewUrl: file.type.startsWith("image/")
+            ? URL.createObjectURL(file)
+            : undefined,
           progress: 0,
           status: "uploading",
           abort: handle.abort,
         };
         setPending((prev) => [...prev, entry]);
         handle.promise.then(
-          (result) => patchPending(key, { status: "done", progress: 1, result }),
-          (err: unknown) => patchPending(key, { status: "error", error: errorMessage(err) }),
+          (result) =>
+            patchPending(key, { status: "done", progress: 1, result }),
+          (err: unknown) =>
+            patchPending(key, { status: "error", error: errorMessage(err) }),
         );
       }
     },
@@ -211,7 +235,10 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string; int
 
   const uploading = pending.some((p) => p.status === "uploading");
   const ready = pending.filter((p) => p.status === "done" && p.result);
-  const canSend = !busy && !uploading && (editing ? true : text.trim().length > 0 || ready.length > 0);
+  const canSend =
+    !busy &&
+    !uploading &&
+    (editing ? true : text.trim().length > 0 || ready.length > 0);
 
   const cancelContext = () => {
     if (editing) setEditing(null);
@@ -295,9 +322,16 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string; int
       {contextBar}
 
       {pending.length > 0 && (
-        <ul className="thin-scroll mb-2 flex gap-2 overflow-x-auto pb-1" aria-label="Attachments">
+        <ul
+          className="thin-scroll mb-2 flex gap-2 overflow-x-auto pb-1"
+          aria-label="Attachments"
+        >
           {pending.map((p) => (
-            <PendingChip key={p.key} item={p} onRemove={() => removePending(p.key)} />
+            <PendingChip
+              key={p.key}
+              item={p}
+              onRemove={() => removePending(p.key)}
+            />
           ))}
         </ul>
       )}
@@ -342,7 +376,13 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string; int
           maxLength={limit}
           autoFocus
           aria-label="Message"
-          placeholder={editing ? "Edit your message…" : intro ? "Introduce yourself…" : "Write a message…"}
+          placeholder={
+            editing
+              ? "Edit your message…"
+              : intro
+                ? "Introduce yourself…"
+                : "Write a message…"
+          }
           className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
           onChange={(e) => onChange(e.target.value)}
           onPaste={(e) => {
@@ -353,7 +393,11 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string; int
             }
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing
+            ) {
               e.preventDefault();
               void send();
             } else if (e.key === "Escape" && (editing || replyTo)) {
@@ -376,7 +420,12 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string; int
               <Smile />
             </Button>
           </PopoverTrigger>
-          <PopoverContent side="top" align="end" className="p-3" onCloseAutoFocus={(e) => e.preventDefault()}>
+          <PopoverContent
+            side="top"
+            align="end"
+            className="p-3"
+            onCloseAutoFocus={(e) => e.preventDefault()}
+          >
             <EmojiPicker onPick={insertEmoji} />
           </PopoverContent>
         </Popover>
@@ -384,11 +433,18 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string; int
         <Button
           type="submit"
           size="icon"
-          className={cn("h-9 w-9 shrink-0 rounded-full", editing && "bg-emerald-600 hover:bg-emerald-600/90")}
+          className={cn(
+            "h-9 w-9 shrink-0 rounded-full",
+            editing && "bg-emerald-600 hover:bg-emerald-600/90",
+          )}
           disabled={!canSend}
           aria-label={editing ? "Save edit" : "Send message"}
         >
-          {busy || uploading ? <Loader2 className="animate-spin" /> : <SendHorizontal />}
+          {busy || uploading ? (
+            <Loader2 className="animate-spin" />
+          ) : (
+            <SendHorizontal />
+          )}
         </Button>
       </form>
     </div>
@@ -413,44 +469,77 @@ function ContextBar({
         <p className="truncate text-xs font-semibold text-primary">{title}</p>
         <p className="truncate text-xs text-muted-foreground">{text}</p>
       </div>
-      <Button type="button" size="icon" variant="ghost" className="h-7 w-7 rounded-full" onClick={onClose} aria-label="Cancel">
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        className="h-7 w-7 rounded-full"
+        onClick={onClose}
+        aria-label="Cancel"
+      >
         <X />
       </Button>
     </div>
   );
 }
 
-function PendingChip({ item, onRemove }: { item: Pending; onRemove: () => void }) {
+function PendingChip({
+  item,
+  onRemove,
+}: {
+  item: Pending;
+  onRemove: () => void;
+}) {
   const failed = item.status === "error";
   return (
     <li
       className={cn(
         "relative shrink-0 overflow-hidden rounded-xl border bg-background",
-        item.previewUrl ? "h-16 w-16" : "flex h-16 w-48 items-center gap-2 px-2.5",
+        item.previewUrl
+          ? "h-16 w-16"
+          : "flex h-16 w-48 items-center gap-2 px-2.5",
         failed && "border-destructive",
       )}
       title={failed ? item.error : item.file.name}
     >
       {item.previewUrl ? (
-        <img src={item.previewUrl} alt={item.file.name} className="h-full w-full object-cover" />
+        <img
+          src={item.previewUrl}
+          alt={item.file.name}
+          className="h-full w-full object-cover"
+        />
       ) : (
         <>
           <FileText className="h-6 w-6 shrink-0 text-primary" />
           <div className="min-w-0">
             <p className="truncate text-xs font-medium">{item.file.name}</p>
-            <p className={cn("text-xs", failed ? "text-destructive" : "text-muted-foreground")}>
+            <p
+              className={cn(
+                "text-xs",
+                failed ? "text-destructive" : "text-muted-foreground",
+              )}
+            >
               {failed ? "Failed" : formatBytes(item.file.size)}
             </p>
           </div>
         </>
       )}
       {item.status === "uploading" && (
-        <div className="absolute inset-x-0 bottom-0 h-1 bg-black/10" role="progressbar" aria-valuenow={Math.round(item.progress * 100)}>
-          <div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(item.progress * 100)}%` }} />
+        <div
+          className="absolute inset-x-0 bottom-0 h-1 bg-black/10"
+          role="progressbar"
+          aria-valuenow={Math.round(item.progress * 100)}
+        >
+          <div
+            className="h-full bg-primary transition-[width]"
+            style={{ width: `${Math.round(item.progress * 100)}%` }}
+          />
         </div>
       )}
       {failed && item.previewUrl && (
-        <div className="absolute inset-0 flex items-center justify-center bg-destructive/60 text-xs font-semibold text-white">Failed</div>
+        <div className="absolute inset-0 flex items-center justify-center bg-destructive/60 text-xs font-semibold text-white">
+          Failed
+        </div>
       )}
       <button
         type="button"

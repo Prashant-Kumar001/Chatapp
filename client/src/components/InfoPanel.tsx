@@ -37,9 +37,17 @@ import { useLightbox } from "@/store/lightbox";
 
 type MediaTab = "image" | "file";
 
-export function InfoPanel({ conversationId, onClose }: { conversationId: string; onClose: () => void }) {
+export function InfoPanel({
+  conversationId,
+  onClose,
+}: {
+  conversationId: string;
+  onClose: () => void;
+}) {
   const meId = useAuthStore((s) => s.user?.id ?? "");
-  const conv = useChatStore((s) => s.conversations.find((c) => c.id === conversationId));
+  const conv = useChatStore((s) =>
+    s.conversations.find((c) => c.id === conversationId),
+  );
   const online = useChatStore((s) => s.online);
   const lastSeenMap = useChatStore((s) => s.lastSeen);
   const renameGroup = useChatStore((s) => s.renameGroup);
@@ -105,13 +113,23 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
     ? `${conv.participants.length} members`
     : other && online[other.id]
       ? "online"
-      : formatLastSeen(other ? (lastSeenMap[other.id] ?? other.lastSeen) : undefined);
+      : formatLastSeen(
+          other ? (lastSeenMap[other.id] ?? other.lastSeen) : undefined,
+        );
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-card">
       <div className="flex items-center justify-between border-b px-4 py-3">
-        <h2 className="text-sm font-semibold">{conv.isGroup ? "Group details" : "Contact details"}</h2>
-        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label="Close details">
+        <h2 className="text-sm font-semibold">
+          {conv.isGroup ? "Group details" : "Contact details"}
+        </h2>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="h-8 w-8"
+          onClick={onClose}
+          aria-label="Close details"
+        >
           <X />
         </Button>
       </div>
@@ -143,7 +161,13 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
                 aria-label="Group name"
                 className="h-9"
               />
-              <Button type="submit" size="icon" className="h-9 w-9 shrink-0" disabled={savingName} aria-label="Save name">
+              <Button
+                type="submit"
+                size="icon"
+                className="h-9 w-9 shrink-0"
+                disabled={savingName}
+                aria-label="Save name"
+              >
                 {savingName ? <Loader2 className="animate-spin" /> : <Check />}
               </Button>
             </form>
@@ -151,14 +175,22 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
             <div className="flex max-w-full items-center gap-1">
               <h3 className="truncate text-lg font-semibold">{title}</h3>
               {isAdmin && (
-                <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={startRename} aria-label="Rename group">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 shrink-0"
+                  onClick={startRename}
+                  aria-label="Rename group"
+                >
                   <Pencil className="h-3.5 w-3.5" />
                 </Button>
               )}
             </div>
           )}
           <p className="text-sm text-muted-foreground">{subtitle}</p>
-          {other && <p className="text-xs text-muted-foreground">@{other.username}</p>}
+          {other && (
+            <p className="text-xs text-muted-foreground">@{other.username}</p>
+          )}
         </section>
 
         {/* members */}
@@ -169,21 +201,41 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
                 Members · {conv.participants.length}
               </h4>
               {isAdmin && (
-                <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => setAddOpen(true)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 gap-1 px-2 text-xs"
+                  onClick={() => setAddOpen(true)}
+                >
                   <UserPlus className="h-3.5 w-3.5" /> Add
                 </Button>
               )}
             </div>
             <ul>
               {conv.participants.map((p) => (
-                <li key={p.id} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-accent/50">
-                  <UserAvatar id={p.id} name={p.displayName} online={online[p.id]} className="h-9 w-9" />
+                <li
+                  key={p.id}
+                  className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-accent/50"
+                >
+                  <UserAvatar
+                    id={p.id}
+                    name={p.displayName}
+                    online={online[p.id]}
+                    className="h-9 w-9"
+                  />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
                       {p.displayName}
-                      {p.id === meId && <span className="font-normal text-muted-foreground"> (You)</span>}
+                      {p.id === meId && (
+                        <span className="font-normal text-muted-foreground">
+                          {" "}
+                          (You)
+                        </span>
+                      )}
                     </p>
-                    <p className="truncate text-xs text-muted-foreground">@{p.username}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      @{p.username}
+                    </p>
                   </div>
                   {conv.admin === p.id && (
                     <span className="flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
@@ -202,7 +254,10 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem destructive onSelect={() => setRemoveTarget(p)}>
+                        <DropdownMenuItem
+                          destructive
+                          onSelect={() => setRemoveTarget(p)}
+                        >
                           <UserMinus /> Remove from group
                         </DropdownMenuItem>
                       </DropdownMenuContent>
@@ -218,8 +273,12 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
         <section className="border-t px-4 py-4" aria-label="Shared media">
           <Tabs value={tab} onValueChange={(v) => setTab(v as MediaTab)}>
             <TabsList className="grid h-9 w-full grid-cols-2">
-              <TabsTrigger value="image">Photos{media ? ` · ${images.length}` : ""}</TabsTrigger>
-              <TabsTrigger value="file">Files{media ? ` · ${files.length}` : ""}</TabsTrigger>
+              <TabsTrigger value="image">
+                Photos{media ? ` · ${images.length}` : ""}
+              </TabsTrigger>
+              <TabsTrigger value="file">
+                Files{media ? ` · ${files.length}` : ""}
+              </TabsTrigger>
             </TabsList>
           </Tabs>
 
@@ -259,7 +318,9 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
                 {files.map((m) => (
                   <li key={m.id}>
                     <a
-                      href={m.attachment ? downloadUrl(m.attachment) : undefined}
+                      href={
+                        m.attachment ? downloadUrl(m.attachment) : undefined
+                      }
                       download={m.attachment?.name}
                       className="flex items-center gap-3 rounded-lg p-2 transition-colors hover:bg-accent/60"
                     >
@@ -267,9 +328,12 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
                         <FileText className="h-4 w-4" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">{m.attachment?.name}</span>
+                        <span className="block truncate text-sm font-medium">
+                          {m.attachment?.name}
+                        </span>
                         <span className="block text-xs text-muted-foreground">
-                          {formatBytes(m.attachment?.size ?? 0)} · {formatListTime(m.createdAt)}
+                          {formatBytes(m.attachment?.size ?? 0)} ·{" "}
+                          {formatListTime(m.createdAt)}
                         </span>
                       </span>
                       <Download className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -294,7 +358,13 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
         )}
       </div>
 
-      {conv.isGroup && <AddMembersDialog conversation={conv} open={addOpen} onOpenChange={setAddOpen} />}
+      {conv.isGroup && (
+        <AddMembersDialog
+          conversation={conv}
+          open={addOpen}
+          onOpenChange={setAddOpen}
+        />
+      )}
 
       <ConfirmDialog
         open={leaveOpen}
@@ -336,5 +406,9 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-lg bg-secondary/60 px-3 py-6 text-center text-sm text-muted-foreground">{children}</p>;
+  return (
+    <p className="rounded-lg bg-secondary/60 px-3 py-6 text-center text-sm text-muted-foreground">
+      {children}
+    </p>
+  );
 }

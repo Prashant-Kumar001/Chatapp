@@ -105,7 +105,7 @@ export function ChatSearch({ conversationId, meId, nameOf, onClose, onPick }: Pr
                     {formatListTime(m.createdAt)} · {formatTime(m.createdAt)}
                   </span>
                 </span>
-                <span className="mt-0.5 line-clamp-2 break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                <span className="mt-0.5 line-clamp-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
                   <Highlighted text={messageSummary(m)} query={q} />
                 </span>
               </button>

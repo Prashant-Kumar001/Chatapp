@@ -9,10 +9,13 @@ import { emitToUsers } from "../socket/io";
 import { removeFile } from "../storage";
 import type { ConversationLean, ConversationMembers } from "../types";
 import {
+  INTRO_MAX_CHARS,
   USER_FIELDS,
+  assertCanAddToGroup,
   assertMember,
   buildConversationDTO,
   emitConversationPatch,
+  emitConversationStatus,
   getUnreadCounts,
 } from "../utils/conversations";
 import {
@@ -89,11 +92,17 @@ router.get(
     const me = req.userId;
     const convs = await Conversation.find({
       participants: me,
-      // Hide empty 1:1 chats somebody else opened until the first message arrives.
-      $or: [
-        { isGroup: true },
-        { lastMessage: { $ne: null } },
-        { createdBy: me },
+      $and: [
+        // Hide empty 1:1 chats somebody else opened until the first message arrives.
+        {
+          $or: [
+            { isGroup: true },
+            { lastMessage: { $ne: null } },
+            { createdBy: me },
+          ],
+        },
+        // A request you declined disappears for you; the sender still sees it (as "not accepted").
+        { $or: [{ status: { $ne: "declined" } }, { requester: me }] },
       ],
     })
       .sort({ updatedAt: -1 })
@@ -124,8 +133,10 @@ router.post(
       const { userId: other } = directSchema.parse(req.body);
       if (other === me)
         throw new HttpError(400, "You can't start a chat with yourself");
-      if (!(await User.exists({ _id: other })))
-        throw new HttpError(404, "User not found");
+      const target = await User.findById(other)
+        .select("isPrivate")
+        .lean<{ isPrivate?: boolean }>();
+      if (!target) throw new HttpError(404, "User not found");
 
       const directKey = [me, other].sort().join(":");
       let conv = await Conversation.findOne({ directKey });
@@ -136,6 +147,9 @@ router.post(
             participants: [me, other],
             createdBy: me,
             directKey,
+            // First contact with a private account is a request; messaging first as a private user, or
+            // messaging a public account, needs no approval.
+            ...(target.isPrivate ? { status: "pending", requester: me } : {}),
           });
         } catch (err) {
           // Two people clicking "message" at the same moment: fall back to the winner.
@@ -144,6 +158,19 @@ router.post(
         }
       }
       if (!conv) throw new HttpError(500, "Could not create the conversation");
+
+      // I declined this person earlier and now I'm the one reaching out: that counts as accepting.
+      if (conv.status === "declined" && conv.requester?.toString() !== me) {
+        await Conversation.updateOne({ _id: conv._id }, { status: "active" });
+        emitConversationStatus(
+          {
+            _id: conv._id,
+            participants: conv.participants,
+            requester: conv.requester ?? undefined,
+          },
+          "active",
+        );
+      }
 
       res.json(await buildConversationDTO(conv.id, me));
       return;
@@ -157,6 +184,7 @@ router.post(
       throw new HttpError(400, "One or more selected users do not exist");
     }
 
+    await assertCanAddToGroup(me, members);
     const conv = await Conversation.create({
       isGroup: true,
       name,
@@ -237,6 +265,7 @@ router.post(
       );
     }
 
+    await assertCanAddToGroup(me, toAdd);
     const users = await User.find({ _id: { $in: toAdd } })
       .select("displayName")
       .lean<{ _id: { toString(): string }; displayName: string }[]>();
@@ -462,6 +491,36 @@ router.post(
     const conv = await assertMember(param(req.params.id), me);
     const { content, replyTo, attachmentId } = sendSchema.parse(req.body);
 
+    if (conv.status === "declined")
+      throw new HttpError(403, "This request wasn't accepted");
+    if (conv.status === "pending") {
+      if (conv.requester?.toString() !== me)
+        throw new HttpError(403, "Accept this request to reply");
+      if (attachmentId || replyTo)
+        throw new HttpError(
+          400,
+          "Until they accept, you can only send a short text message",
+        );
+      if (content.length > INTRO_MAX_CHARS) {
+        throw new HttpError(
+          400,
+          `Intro messages are limited to ${INTRO_MAX_CHARS} characters`,
+        );
+      }
+      if (
+        await Message.exists({
+          conversation: conv._id,
+          sender: me,
+          system: { $ne: true },
+        } as never)
+      ) {
+        throw new HttpError(
+          403,
+          "You've already sent your intro. Wait for them to accept.",
+        );
+      }
+    }
+
     if (
       replyTo &&
       !(await Message.exists({ _id: replyTo, conversation: conv._id }))
@@ -557,6 +616,9 @@ router.post(
     const messageId = param(req.params.messageId);
     if (!isObjectId(messageId)) throw new HttpError(404, "Message not found");
     const { emoji } = emojiSchema.parse(req.body);
+    if (conv.status === "pending" || conv.status === "declined") {
+      throw new HttpError(403, "Reactions unlock once the request is accepted");
+    }
 
     const msg = await Message.findOne({
       _id: messageId,
@@ -615,11 +677,40 @@ router.post(
   }),
 );
 
+// The receiver of a request accepts or declines it.
+for (const action of ["accept", "decline"] as const) {
+  router.post(
+    `/:id/${action}`,
+    asyncHandler(async (req, res) => {
+      const me = req.userId;
+      const conv = await assertMember(param(req.params.id), me);
+      // A declined request can still be accepted later by the person who declined it.
+      const answerable =
+        conv.status === "pending" ||
+        (conv.status === "declined" && action === "accept");
+      if (!answerable)
+        throw new HttpError(400, "There's no pending request here");
+      if (conv.requester?.toString() === me)
+        throw new HttpError(403, "Only the person who was asked can answer");
+
+      const status = action === "accept" ? "active" : "declined";
+      await Conversation.updateOne({ _id: conv._id }, { status });
+      emitConversationStatus(conv, status);
+      res.json({ ok: true, status });
+    }),
+  );
+}
+
 router.post(
   "/:id/read",
   asyncHandler(async (req, res) => {
     const me = req.userId;
     const conv = await assertMember(param(req.params.id), me);
+    // Opening a request must not tell the sender it was seen.
+    if (conv.status === "pending" && conv.requester?.toString() !== me) {
+      res.json({ ok: true });
+      return;
+    }
 
     const result = await Message.updateMany(
       { conversation: conv._id, sender: { $ne: me }, readBy: { $ne: me } },

@@ -1,5 +1,10 @@
 import { Download } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { downloadUrl, previewUrl } from "@/lib/upload";
 import { useLightbox } from "@/store/lightbox";
 
@@ -9,7 +14,9 @@ export function Lightbox() {
     <Dialog open={!!image} onOpenChange={(o) => !o && close()}>
       <DialogContent className="max-w-[min(92vw,64rem)] gap-0 border-0 bg-black/95 p-2 text-white sm:rounded-xl [&>button]:text-white">
         <DialogTitle className="sr-only">{image?.name ?? "Image"}</DialogTitle>
-        <DialogDescription className="sr-only">Full size image preview</DialogDescription>
+        <DialogDescription className="sr-only">
+          Full size image preview
+        </DialogDescription>
         {image && (
           <>
             <img

@@ -4,16 +4,29 @@ export function otherUser(conv: Conversation, meId: string): User | undefined {
   return conv.participants.find((p) => p.id !== meId);
 }
 
+/** A request someone sent me that I have not answered yet. */
+export const isIncomingRequest = (c: Conversation, meId: string) =>
+  !c.isGroup && c.status === "pending" && !!c.requester && c.requester !== meId;
+
+/** Max length of the single intro message allowed before a private account accepts. */
+export const INTRO_MAX_CHARS = 200;
+
 export function conversationTitle(conv: Conversation, meId: string) {
   if (conv.isGroup) return conv.name || "Group";
   return otherUser(conv, meId)?.displayName ?? "Unknown user";
 }
 
 /** One-line description of a message body: its text, or what was attached. */
-export function messageSummary(m: Pick<Message, "content" | "attachment" | "deleted">) {
+export function messageSummary(
+  m: Pick<Message, "content" | "attachment" | "deleted">,
+) {
   if (m.deleted) return "Message deleted";
-  if (m.content) return m.attachment?.kind === "image" ? `📷 ${m.content}` : m.content;
-  if (m.attachment) return m.attachment.kind === "image" ? "📷 Photo" : `📎 ${m.attachment.name}`;
+  if (m.content)
+    return m.attachment?.kind === "image" ? `📷 ${m.content}` : m.content;
+  if (m.attachment)
+    return m.attachment.kind === "image"
+      ? "📷 Photo"
+      : `📎 ${m.attachment.name}`;
   return "";
 }
 
@@ -29,7 +42,10 @@ export function previewText(conv: Conversation, meId: string) {
   if (m.deleted) return body;
   if (m.sender === meId) return `You: ${body}`;
   if (conv.isGroup) {
-    const first = (m.senderName ?? conv.participants.find((p) => p.id === m.sender)?.displayName)?.split(" ")[0];
+    const first = (
+      m.senderName ??
+      conv.participants.find((p) => p.id === m.sender)?.displayName
+    )?.split(" ")[0];
     return first ? `${first}: ${body}` : body;
   }
   return body;

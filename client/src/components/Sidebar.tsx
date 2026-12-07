@@ -1,12 +1,4 @@
-import {
-  ChevronRight,
-  Inbox,
-  MessageCircle,
-  Plus,
-  Search,
-  SquarePen,
-  WifiOff,
-} from "lucide-react";
+import { ChevronRight, Inbox, MessageCircle, Plus, Search, SquarePen, WifiOff } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AccountMenu } from "@/components/AccountMenu";
@@ -22,13 +14,7 @@ import { useChatStore } from "@/store/chat";
 
 type Filter = "all" | "unread" | "groups" | "requests";
 
-export function Sidebar({
-  activeId,
-  onNewChat,
-}: {
-  activeId: string | null;
-  onNewChat: () => void;
-}) {
+export function Sidebar({ activeId, onNewChat }: { activeId: string | null; onNewChat: () => void }) {
   const user = useAuthStore((s) => s.user);
   const conversations = useChatStore((s) => s.conversations);
   const status = useChatStore((s) => s.conversationsStatus);
@@ -40,18 +26,11 @@ export function Sidebar({
 
   const meId = user?.id ?? "";
   // Requests from strangers (I have a private account) live in their own tab until I accept them.
-  const requests = useMemo(
-    () => conversations.filter((c) => isIncomingRequest(c, meId)),
-    [conversations, meId],
-  );
-  const chats = useMemo(
-    () => conversations.filter((c) => !isIncomingRequest(c, meId)),
-    [conversations, meId],
-  );
+  const requests = useMemo(() => conversations.filter((c) => isIncomingRequest(c, meId)), [conversations, meId]);
+  const chats = useMemo(() => conversations.filter((c) => !isIncomingRequest(c, meId)), [conversations, meId]);
   const unreadChats = chats.filter((c) => c.unreadCount > 0).length;
   const groupChats = chats.filter((c) => c.isGroup).length;
-  const activeFilter: Filter =
-    filter === "requests" && requests.length === 0 ? "all" : filter;
+  const activeFilter: Filter = filter === "requests" && requests.length === 0 ? "all" : filter;
 
   // Once the last request is answered, leave the Requests tab so the next one shows up as a row, not a jump.
   useEffect(() => {
@@ -69,16 +48,13 @@ export function Sidebar({
 
   if (!user) return null;
 
-  const showRequestsRow =
-    activeFilter === "all" && !query && requests.length > 0;
+  const showRequestsRow = activeFilter === "all" && !query && requests.length > 0;
 
   const chips: { id: Filter; label: string; count?: number }[] = [
     { id: "all", label: "All" },
     { id: "unread", label: "Unread", count: unreadChats },
     { id: "groups", label: "Groups", count: groupChats },
-    ...(requests.length > 0
-      ? [{ id: "requests" as const, label: "Requests", count: requests.length }]
-      : []),
+    ...(requests.length > 0 ? [{ id: "requests" as const, label: "Requests", count: requests.length }] : []),
   ];
 
   return (
@@ -94,13 +70,7 @@ export function Sidebar({
           </h1>
         </div>
         <div className="flex items-center gap-1">
-          <Button
-            size="icon"
-            variant="ghost"
-            onClick={onNewChat}
-            aria-label="New chat"
-            className="rounded-full"
-          >
+          <Button size="icon" variant="ghost" onClick={onNewChat} aria-label="New chat" className="rounded-full">
             <SquarePen />
           </Button>
           <span className="md:hidden">
@@ -115,9 +85,7 @@ export function Sidebar({
           className="mx-4 mb-2 flex items-center gap-2 rounded-lg bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
         >
           <WifiOff className="h-3.5 w-3.5" />
-          {connection === "connecting"
-            ? "Connecting…"
-            : "Offline — reconnecting…"}
+          {connection === "connecting" ? "Connecting…" : "Offline — reconnecting…"}
         </div>
       )}
 
@@ -132,11 +100,7 @@ export function Sidebar({
         />
       </div>
 
-      <div
-        className="flex gap-1.5 px-4 pb-2 pt-3"
-        role="tablist"
-        aria-label="Filter conversations"
-      >
+      <div className="flex gap-1.5 px-4 pb-2 pt-3" role="tablist" aria-label="Filter conversations">
         {chips.map((chip) => (
           <button
             key={chip.id}
@@ -177,9 +141,7 @@ export function Sidebar({
                 variant="outline"
                 size="sm"
                 className="mt-3"
-                onClick={() =>
-                  loadConversations().catch((e) => toast.error(errorMessage(e)))
-                }
+                onClick={() => loadConversations().catch((e) => toast.error(errorMessage(e)))}
               >
                 Try again
               </Button>
@@ -188,9 +150,7 @@ export function Sidebar({
             <div className="px-4 py-10 text-center text-sm text-muted-foreground">
               {conversations.length === 0 ? (
                 <>
-                  <p className="font-medium text-foreground">
-                    No conversations yet
-                  </p>
+                  <p className="font-medium text-foreground">No conversations yet</p>
                   <p className="mt-1">Start one to see it here.</p>
                   <Button size="sm" className="mt-4" onClick={onNewChat}>
                     <Plus /> New chat
@@ -214,25 +174,16 @@ export function Sidebar({
                     <Inbox className="h-5 w-5" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">
-                      Message requests
-                    </span>
+                    <span className="block text-sm font-medium">Message requests</span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      {requests.length}{" "}
-                      {requests.length === 1 ? "person wants" : "people want"}{" "}
-                      to chat with you
+                      {requests.length} {requests.length === 1 ? "person wants" : "people want"} to chat with you
                     </span>
                   </span>
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 </button>
               )}
               {visible.map((c) => (
-                <ConversationItem
-                  key={c.id}
-                  conversation={c}
-                  meId={meId}
-                  active={c.id === activeId}
-                />
+                <ConversationItem key={c.id} conversation={c} meId={meId} active={c.id === activeId} />
               ))}
             </>
           )}
@@ -246,10 +197,7 @@ function SidebarSkeleton() {
   return (
     <div className="space-y-1 px-1" aria-hidden>
       {Array.from({ length: 6 }, (_, i) => (
-        <div
-          key={i}
-          className="flex animate-pulse items-center gap-3 px-2 py-2.5"
-        >
+        <div key={i} className="flex animate-pulse items-center gap-3 px-2 py-2.5">
           <div className="h-12 w-12 rounded-full bg-muted" />
           <div className="flex-1 space-y-2">
             <div className="h-3 w-1/2 rounded bg-muted" />

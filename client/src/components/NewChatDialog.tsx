@@ -61,7 +61,9 @@ export function NewChatDialog({
     setSearching(true);
     const timer = setTimeout(async () => {
       try {
-        const result = await api.get<User[]>(`/users?q=${encodeURIComponent(query)}`);
+        const result = await api.get<User[]>(
+          `/users?q=${encodeURIComponent(query)}`,
+        );
         if (!cancelled) setUsers(result);
       } catch (err) {
         if (!cancelled) toast.error(errorMessage(err));
@@ -103,21 +105,26 @@ export function NewChatDialog({
     if (submitting) return;
     setSubmitting(true);
     try {
-      openConversation(await createGroup(groupName.trim(), [...selected.keys()]));
+      openConversation(
+        await createGroup(groupName.trim(), [...selected.keys()]),
+      );
     } catch (err) {
       toast.error(errorMessage(err));
       setSubmitting(false);
     }
   };
 
-  const canCreate = groupName.trim().length > 0 && selected.size >= 2 && !submitting;
+  const canCreate =
+    groupName.trim().length > 0 && selected.size >= 2 && !submitting;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-3 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Start a conversation</DialogTitle>
-          <DialogDescription>Message one person, or bring a few together in a group.</DialogDescription>
+          <DialogDescription>
+            Message one person, or bring a few together in a group.
+          </DialogDescription>
         </DialogHeader>
 
         <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
@@ -177,7 +184,12 @@ export function NewChatDialog({
                       disabled={submitting}
                       className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent disabled:opacity-60"
                     >
-                      <UserAvatar id={u.id} name={u.displayName} online={online[u.id]} className="h-9 w-9" />
+                      <UserAvatar
+                        id={u.id}
+                        name={u.displayName}
+                        online={online[u.id]}
+                        className="h-9 w-9"
+                      />
                       <Person user={u} />
                     </button>
                   ) : (
@@ -187,7 +199,12 @@ export function NewChatDialog({
                         onCheckedChange={(c) => toggle(u, c === true)}
                         aria-label={`Add ${u.displayName}`}
                       />
-                      <UserAvatar id={u.id} name={u.displayName} online={online[u.id]} className="h-9 w-9" />
+                      <UserAvatar
+                        id={u.id}
+                        name={u.displayName}
+                        online={online[u.id]}
+                        className="h-9 w-9"
+                      />
                       <Person user={u} />
                     </label>
                   )}
@@ -220,7 +237,12 @@ function Person({ user }: { user: User }) {
     <span className="min-w-0">
       <span className="flex items-center gap-1 text-sm font-medium">
         <span className="truncate">{user.displayName}</span>
-        {user.isPrivate && <Lock className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="Private account" />}
+        {user.isPrivate && (
+          <Lock
+            className="h-3 w-3 shrink-0 text-muted-foreground"
+            aria-label="Private account"
+          />
+        )}
       </span>
       <span className="block truncate text-xs text-muted-foreground">
         @{user.username}

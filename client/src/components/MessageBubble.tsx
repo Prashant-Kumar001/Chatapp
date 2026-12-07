@@ -154,7 +154,7 @@ function QuotedReply({
       )}
     >
       <span className={cn("block truncate text-xs font-semibold", mine ? "text-white" : "text-primary")}>{who}</span>
-      <span className="line-clamp-2 break-words text-xs opacity-85 [overflow-wrap:anywhere]">{text}</span>
+      <span className="line-clamp-2 text-xs opacity-85 [overflow-wrap:anywhere]">{text}</span>
     </button>
   );
 }
@@ -248,7 +248,7 @@ function MessageBubbleImpl({
               {message.content && (
                 <p
                   className={cn(
-                    "whitespace-pre-wrap break-words [overflow-wrap:anywhere]",
+                    "whitespace-pre-wrap [overflow-wrap:anywhere]",
                     message.attachment && "mt-1.5",
                     hasImage && "px-1.5",
                   )}

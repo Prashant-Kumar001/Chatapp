@@ -13,7 +13,11 @@ import { errorMessage } from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
 import { useThemeStore } from "@/store/theme";
 
-export function AccountMenu({ side = "bottom" }: { side?: "bottom" | "right" | "top" }) {
+export function AccountMenu({
+  side = "bottom",
+}: {
+  side?: "bottom" | "right" | "top";
+}) {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const setPrivate = useAuthStore((s) => s.setPrivate);
@@ -42,13 +46,19 @@ export function AccountMenu({ side = "bottom" }: { side?: "bottom" | "right" | "
           aria-label="Account menu"
           className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <UserAvatar id={user.id} name={user.displayName} className="h-9 w-9" />
+          <UserAvatar
+            id={user.id}
+            name={user.displayName}
+            className="h-9 w-9"
+          />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" side={side} className="w-56">
         <DropdownMenuLabel>
           <span className="block truncate">{user.displayName}</span>
-          <span className="block truncate text-xs font-normal text-muted-foreground">@{user.username}</span>
+          <span className="block truncate text-xs font-normal text-muted-foreground">
+            @{user.username}
+          </span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={toggle}>
@@ -59,7 +69,11 @@ export function AccountMenu({ side = "bottom" }: { side?: "bottom" | "right" | "
           {user.isPrivate ? <Lock /> : <LockOpen />}
           <span className="flex-1">Private account</span>
           <span
-            className={user.isPrivate ? "text-xs font-semibold text-primary" : "text-xs font-medium text-muted-foreground"}
+            className={
+              user.isPrivate
+                ? "text-xs font-semibold text-primary"
+                : "text-xs font-medium text-muted-foreground"
+            }
           >
             {user.isPrivate ? "On" : "Off"}
           </span>

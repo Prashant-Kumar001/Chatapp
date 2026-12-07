@@ -10,7 +10,10 @@ export interface UploadHandle {
 }
 
 /** XHR rather than fetch so we can report upload progress. */
-export function uploadFile(file: File, onProgress: (fraction: number) => void): UploadHandle {
+export function uploadFile(
+  file: File,
+  onProgress: (fraction: number) => void,
+): UploadHandle {
   const xhr = new XMLHttpRequest();
   const promise = new Promise<UploadResult>((resolve, reject) => {
     xhr.open("POST", `${SERVER_URL}/api/uploads`);
@@ -27,9 +30,19 @@ export function uploadFile(file: File, onProgress: (fraction: number) => void): 
         /* non-JSON error body */
       }
       if (xhr.status >= 200 && xhr.status < 300) resolve(data as UploadResult);
-      else reject(new Error((data as { message?: string } | null)?.message ?? "Upload failed"));
+      else
+        reject(
+          new Error(
+            (data as { message?: string } | null)?.message ?? "Upload failed",
+          ),
+        );
     };
-    xhr.onerror = () => reject(new Error("Can't reach the server. Check your connection and try again."));
+    xhr.onerror = () =>
+      reject(
+        new Error(
+          "Can't reach the server. Check your connection and try again.",
+        ),
+      );
     xhr.onabort = () => reject(new Error("Upload cancelled"));
     const body = new FormData();
     body.append("file", file);
@@ -38,10 +51,12 @@ export function uploadFile(file: File, onProgress: (fraction: number) => void): 
   return { promise, abort: () => xhr.abort() };
 }
 
-const CLOUDINARY_URL = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/(image|raw)\/upload\/)(.*)$/;
+const CLOUDINARY_URL =
+  /^(https:\/\/res\.cloudinary\.com\/[^/]+\/(image|raw)\/upload\/)(.*)$/;
 
 /** Attachment URLs are either absolute (Cloudinary) or relative to this app's API (local-disk uploads). */
-export const assetUrl = (url: string) => (/^https?:\/\//i.test(url) ? url : `${SERVER_URL}${url}`);
+export const assetUrl = (url: string) =>
+  /^https?:\/\//i.test(url) ? url : `${SERVER_URL}${url}`;
 
 /** A resized, auto-format copy for display. Cloudinary does the work on the fly; other URLs are returned as is. */
 export function previewUrl(url: string, width: number) {

@@ -1,11 +1,14 @@
 import type { Types } from "mongoose";
 
 /** Plain (lean) shapes returned by queries, used by the serializers. */
+export type ConversationStatus = "active" | "pending" | "declined";
+
 export interface UserLean {
   _id: Types.ObjectId;
   username: string;
   displayName: string;
   lastSeen?: Date;
+  isPrivate?: boolean;
 }
 
 /** A user populated with just a name (message senders). */
@@ -52,6 +55,8 @@ export interface ConversationLean {
   name?: string;
   admin?: Types.ObjectId;
   createdBy: Types.ObjectId;
+  status?: ConversationStatus;
+  requester?: Types.ObjectId;
   participants: UserLean[];
   lastMessage?: MessageLean | null;
   createdAt: Date;
@@ -64,5 +69,7 @@ export interface ConversationMembers {
   isGroup: boolean;
   name?: string;
   admin?: Types.ObjectId;
+  status?: ConversationStatus;
+  requester?: Types.ObjectId;
   participants: Types.ObjectId[];
 }

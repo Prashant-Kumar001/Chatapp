@@ -15,9 +15,19 @@ const registerSchema = z.object({
     .string()
     .trim()
     .toLowerCase()
-    .regex(/^[a-z0-9_]{3,24}$/, "Username must be 3–24 characters: letters, numbers or underscores"),
-  displayName: z.string().trim().min(1, "Display name is required").max(40, "Display name is too long"),
-  password: z.string().min(6, "Password must be at least 6 characters").max(100),
+    .regex(
+      /^[a-z0-9_]{3,24}$/,
+      "Username must be 3–24 characters: letters, numbers or underscores",
+    ),
+  displayName: z
+    .string()
+    .trim()
+    .min(1, "Display name is required")
+    .max(40, "Display name is too long"),
+  password: z
+    .string()
+    .min(6, "Password must be at least 6 characters")
+    .max(100),
 });
 
 const loginSchema = z.object({
@@ -53,8 +63,12 @@ router.post(
   asyncHandler(async (req, res) => {
     const body = loginSchema.parse(req.body);
 
-    const user = await User.findOne({ username: body.username }).select("+passwordHash");
-    const ok = user ? await bcrypt.compare(body.password, user.passwordHash) : false;
+    const user = await User.findOne({ username: body.username }).select(
+      "+passwordHash",
+    );
+    const ok = user
+      ? await bcrypt.compare(body.password, user.passwordHash)
+      : false;
     if (!user || !ok) throw new HttpError(401, "Invalid username or password");
 
     res.json({
@@ -69,6 +83,7 @@ router.get(
   requireAuth,
   asyncHandler(async (req, res) => {
     const user = await User.findById(req.userId).lean<UserLean>();
+    console.log("user", user)
     if (!user) throw new HttpError(401, "Account no longer exists");
     res.json({ user: toUserDTO(user) });
   }),

@@ -9,7 +9,12 @@ import { NewChatDialog } from "@/components/NewChatDialog";
 import { Rail } from "@/components/Rail";
 import { Sidebar } from "@/components/Sidebar";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { errorMessage } from "@/lib/api";
 import { connectSocket, disconnectSocket } from "@/lib/socket";
@@ -31,8 +36,12 @@ export function ChatPage() {
   const loadConversations = useChatStore((s) => s.loadConversations);
   const markRead = useChatStore((s) => s.markRead);
   const status = useChatStore((s) => s.conversationsStatus);
-  const activeExists = useChatStore((s) => (activeId ? s.conversations.some((c) => c.id === activeId) : true));
-  const totalUnread = useChatStore((s) => s.conversations.reduce((n, c) => n + c.unreadCount, 0));
+  const activeExists = useChatStore((s) =>
+    activeId ? s.conversations.some((c) => c.id === activeId) : true,
+  );
+  const totalUnread = useChatStore((s) =>
+    s.conversations.reduce((n, c) => n + c.unreadCount, 0),
+  );
 
   // Connect once per session; tear everything down on sign-out.
   useEffect(() => {
@@ -57,7 +66,8 @@ export function ChatPage() {
 
   // Unknown or no-longer-accessible conversation id in the URL (e.g. removed from a group).
   useEffect(() => {
-    if (status === "ready" && activeId && !activeExists) navigate("/", { replace: true });
+    if (status === "ready" && activeId && !activeExists)
+      navigate("/", { replace: true });
   }, [status, activeId, activeExists, navigate]);
 
   // Messages that arrived while the tab was hidden count as read once the user comes back.
@@ -75,7 +85,10 @@ export function ChatPage() {
   }, [markRead]);
 
   useEffect(() => {
-    document.title = totalUnread > 0 ? `(${totalUnread > 99 ? "99+" : totalUnread}) Chatter` : "Chatter";
+    document.title =
+      totalUnread > 0
+        ? `(${totalUnread > 99 ? "99+" : totalUnread}) Chatter`
+        : "Chatter";
     return () => {
       document.title = "Chatter";
     };
@@ -88,11 +101,21 @@ export function ChatPage() {
     <div className="flex h-[100dvh] overflow-hidden">
       <Rail onNewChat={() => setNewChatOpen(true)} />
 
-      <aside className={cn("w-full flex-col border-r md:flex md:w-[340px] md:shrink-0", activeId ? "hidden" : "flex")}>
+      <aside
+        className={cn(
+          "w-full flex-col border-r md:flex md:w-[340px] md:shrink-0",
+          activeId ? "hidden" : "flex",
+        )}
+      >
         <Sidebar activeId={activeId} onNewChat={() => setNewChatOpen(true)} />
       </aside>
 
-      <main className={cn("min-w-0 flex-1 flex-col md:flex", activeId ? "flex" : "hidden")}>
+      <main
+        className={cn(
+          "min-w-0 flex-1 flex-col md:flex",
+          activeId ? "flex" : "hidden",
+        )}
+      >
         {activeId ? (
           <ChatWindow
             key={activeId}
@@ -106,16 +129,31 @@ export function ChatPage() {
       </main>
 
       {showInfo && wide && (
-        <aside className="w-80 shrink-0 border-l" aria-label="Conversation details">
-          <InfoPanel key={activeId} conversationId={activeId} onClose={closeInfo} />
+        <aside
+          className="w-80 shrink-0 border-l"
+          aria-label="Conversation details"
+        >
+          <InfoPanel
+            key={activeId}
+            conversationId={activeId}
+            onClose={closeInfo}
+          />
         </aside>
       )}
       {!wide && (
         <Sheet open={showInfo} onOpenChange={(o) => !o && closeInfo()}>
           <SheetContent hideClose aria-describedby={undefined}>
             <SheetTitle className="sr-only">Conversation details</SheetTitle>
-            <SheetDescription className="sr-only">Members, shared media and settings</SheetDescription>
-            {activeId && <InfoPanel key={activeId} conversationId={activeId} onClose={closeInfo} />}
+            <SheetDescription className="sr-only">
+              Members, shared media and settings
+            </SheetDescription>
+            {activeId && (
+              <InfoPanel
+                key={activeId}
+                conversationId={activeId}
+                onClose={closeInfo}
+              />
+            )}
           </SheetContent>
         </Sheet>
       )}
@@ -136,7 +174,8 @@ function EmptyState({ onNewChat }: { onNewChat: () => void }) {
       <div className="space-y-1.5">
         <h2 className="text-2xl font-semibold tracking-tight">Your messages</h2>
         <p className="mx-auto max-w-xs text-sm text-muted-foreground">
-          Pick a conversation from the list, or start a new one. Reactions, replies, photos and files all work here.
+          Pick a conversation from the list, or start a new one. Reactions,
+          replies, photos and files all work here.
         </p>
       </div>
       <Button onClick={onNewChat} className="gap-2 rounded-full px-6">
