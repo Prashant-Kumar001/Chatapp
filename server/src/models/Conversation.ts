@@ -8,6 +8,10 @@ const conversationSchema = new Schema(
     admin: { type: Schema.Types.ObjectId, ref: "User" },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     lastMessage: { type: Schema.Types.ObjectId, ref: "Message", default: null },
+    // 1:1 chats with a private account start as "pending": the requester may send one intro message
+    // until the other person accepts ("active") or declines ("declined"). Missing means "active".
+    status: { type: String, enum: ["active", "pending", "declined"], default: "active" },
+    requester: { type: Schema.Types.ObjectId, ref: "User" },
     // Sorted "idA:idB" for 1:1 chats so a pair of users can only ever have one.
     directKey: { type: String, unique: true, sparse: true },
   },

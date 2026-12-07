@@ -21,6 +21,7 @@ import type { UploadResult } from "@/lib/types";
 import { MAX_UPLOAD_BYTES, uploadFile } from "@/lib/upload";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
+import { INTRO_MAX_CHARS } from "@/lib/conversation";
 import { useChatStore } from "@/store/chat";
 
 const MAX_LENGTH = 4000;
@@ -44,11 +45,12 @@ export interface ComposerHandle {
 
 let keyCounter = 0;
 
-export const Composer = forwardRef<ComposerHandle, { conversationId: string }>(function Composer(
-  { conversationId },
+export const Composer = forwardRef<ComposerHandle, { conversationId: string; intro?: boolean }>(function Composer(
+  { conversationId, intro = false },
   ref,
 ) {
   const meId = useAuthStore((s) => s.user?.id ?? "");
+  const limit = intro ? INTRO_MAX_CHARS : MAX_LENGTH;
   const sendMessage = useChatStore((s) => s.sendMessage);
   const editMessage = useChatStore((s) => s.editMessage);
   const replyTo = useChatStore((s) => s.replyTo);
@@ -126,6 +128,10 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string }>(f
 
   const addFiles = useCallback(
     (files: File[]) => {
+      if (intro) {
+        toast.error("You can share files once they accept your request");
+        return;
+      }
       if (editing) {
         toast.error("Finish editing before attaching files");
         return;
@@ -159,7 +165,7 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string }>(f
         );
       }
     },
-    [editing, patchPending],
+    [editing, intro, patchPending],
   );
 
   useImperativeHandle(ref, () => ({ addFiles }), [addFiles]);
@@ -190,7 +196,7 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string }>(f
     const start = el?.selectionStart ?? text.length;
     const end = el?.selectionEnd ?? text.length;
     const next = text.slice(0, start) + emoji + text.slice(end);
-    if (next.length > MAX_LENGTH) return;
+    if (next.length > limit) return;
     setText(next);
     requestAnimationFrame(() => {
       el?.focus();
@@ -314,27 +320,29 @@ export const Composer = forwardRef<ComposerHandle, { conversationId: string }>(f
             e.target.value = "";
           }}
         />
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          className="h-9 w-9 shrink-0 rounded-full text-muted-foreground"
-          aria-label="Attach files"
-          title="Attach files"
-          disabled={!!editing}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <Paperclip />
-        </Button>
+        {!intro && (
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="h-9 w-9 shrink-0 rounded-full text-muted-foreground"
+            aria-label="Attach files"
+            title="Attach files"
+            disabled={!!editing}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Paperclip />
+          </Button>
+        )}
 
         <Textarea
           ref={inputRef}
           value={text}
           rows={1}
-          maxLength={MAX_LENGTH}
+          maxLength={limit}
           autoFocus
           aria-label="Message"
-          placeholder={editing ? "Edit your message…" : "Write a message…"}
+          placeholder={editing ? "Edit your message…" : intro ? "Introduce yourself…" : "Write a message…"}
           className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
           onChange={(e) => onChange(e.target.value)}
           onPaste={(e) => {

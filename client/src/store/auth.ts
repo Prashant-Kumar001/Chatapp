@@ -9,8 +9,13 @@ interface AuthState {
   status: "loading" | "authed" | "guest";
   init: () => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
-  register: (username: string, displayName: string, password: string) => Promise<void>;
+  register: (
+    username: string,
+    displayName: string,
+    password: string,
+  ) => Promise<void>;
   logout: () => void;
+  setPrivate: (isPrivate: boolean) => Promise<void>;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => {
@@ -41,11 +46,26 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     login: async (username, password) => {
-      accept(await api.post<AuthResponse>("/auth/login", { username, password }));
+      accept(
+        await api.post<AuthResponse>("/auth/login", { username, password }),
+      );
     },
 
     register: async (username, displayName, password) => {
-      accept(await api.post<AuthResponse>("/auth/register", { username, displayName, password }));
+      accept(
+        await api.post<AuthResponse>("/auth/register", {
+          username,
+          displayName,
+          password,
+        }),
+      );
+    },
+
+    setPrivate: async (isPrivate) => {
+      const { user } = await api.patch<{ user: User }>("/users/me", {
+        isPrivate,
+      });
+      set({ user });
     },
 
     logout: () => {

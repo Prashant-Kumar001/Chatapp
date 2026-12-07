@@ -1,9 +1,10 @@
-import { ArrowDown, ArrowLeft, Info, Loader2, MessageSquareText, Paperclip, Search } from "lucide-react";
+import { ArrowDown, ArrowLeft, Info, Loader2, Lock, MessageSquareText, Paperclip, Search } from "lucide-react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { ChatSearch } from "@/components/ChatSearch";
 import { Composer, type ComposerHandle } from "@/components/Composer";
+import { IntroHint, RequestBar } from "@/components/RequestBar";
 import { MessageBubble } from "@/components/MessageBubble";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
@@ -174,7 +175,14 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
 
   if (!conv) return null;
 
+  // While a request is pending, the sender gets exactly one intro message.
+  const sentIntro =
+    conv.status === "pending" &&
+    conv.requester === meId &&
+    (conv.lastMessage?.sender === meId || (items ?? []).some((m) => m.sender === meId && !m.system));
+
   const title = conversationTitle(conv, meId);
+  const otherPrivate = !conv.isGroup && !!otherUser(conv, meId)?.isPrivate;
   const typingNames = typingIds
     .map((id) => conv.participants.find((p) => p.id === id)?.displayName.split(" ")[0])
     .filter((n): n is string => !!n);
@@ -222,7 +230,10 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
             className="h-10 w-10"
           />
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold">{title}</h2>
+            <h2 className="flex items-center gap-1 truncate text-sm font-semibold">
+              <span className="truncate">{title}</span>
+              {!conv.isGroup && otherPrivate && <Lock className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="Private account" />}
+            </h2>
             <HeaderStatus conv={conv} meId={meId} typingNames={typingNames} />
           </div>
         </button>
@@ -340,7 +351,19 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
         )}
       </div>
 
-      <Composer key={conversationId} ref={composerRef} conversationId={conversationId} />
+      {conv.status === "declined" || (conv.status === "pending" && (conv.requester !== meId || sentIntro)) ? (
+        <RequestBar conv={conv} meId={meId} />
+      ) : (
+        <>
+          {conv.status === "pending" && <IntroHint name={title} />}
+          <Composer
+            key={conversationId}
+            ref={composerRef}
+            conversationId={conversationId}
+            intro={conv.status === "pending"}
+          />
+        </>
+      )}
 
       {dragging && (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-background/80 backdrop-blur-sm">

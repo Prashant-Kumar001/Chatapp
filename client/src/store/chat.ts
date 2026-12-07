@@ -1,8 +1,18 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 import { api, errorMessage } from "@/lib/api";
-import { conversationTitle, messageSummary } from "@/lib/conversation";
-import type { Conversation, ConversationPatch, Message, MessagePage } from "@/lib/types";
+import {
+  conversationTitle,
+  isIncomingRequest,
+  messageSummary,
+} from "@/lib/conversation";
+import type {
+  Conversation,
+  ConversationPatch,
+  ConversationStatus,
+  Message,
+  MessagePage,
+} from "@/lib/types";
 import { useAuthStore } from "./auth";
 
 const PAGE_SIZE = 30;
@@ -56,9 +66,19 @@ interface ChatState {
   /** `force` tells the server even when the local badge is 0 (a message just arrived in the open chat). */
   markRead: (id: string, force?: boolean) => void;
   sendMessage: (id: string, payload: SendPayload) => Promise<void>;
-  editMessage: (id: string, messageId: string, content: string) => Promise<void>;
+  editMessage: (
+    id: string,
+    messageId: string,
+    content: string,
+  ) => Promise<void>;
   deleteMessage: (id: string, messageId: string) => Promise<void>;
-  toggleReaction: (id: string, messageId: string, emoji: string) => Promise<void>;
+  toggleReaction: (
+    id: string,
+    messageId: string,
+    emoji: string,
+  ) => Promise<void>;
+  /** Answer a request from someone with whom I have no chat yet (I have a private account). */
+  answerRequest: (id: string, action: "accept" | "decline") => Promise<void>;
   setReplyTo: (m: Message | null) => void;
   setEditing: (m: Message | null) => void;
   startDirect: (userId: string) => Promise<string>;
@@ -76,16 +96,30 @@ interface ChatState {
   onMessageUpdated: (m: Message) => void;
   onRead: (p: { conversationId: string; userId: string }) => void;
   onDeleted: (p: { conversationId: string; messageId: string }) => void;
-  onTyping: (p: { conversationId: string; userId: string; isTyping: boolean }) => void;
+  onTyping: (p: {
+    conversationId: string;
+    userId: string;
+    isTyping: boolean;
+  }) => void;
   onPresenceList: (ids: string[]) => void;
-  onPresenceUpdate: (p: { userId: string; online: boolean; lastSeen?: string }) => void;
+  onPresenceUpdate: (p: {
+    userId: string;
+    online: boolean;
+    lastSeen?: string;
+  }) => void;
   onConversationNew: (c: Conversation) => void;
   onConversationUpdated: (p: ConversationPatch) => void;
   onConversationRemoved: (p: { id: string }) => void;
+  onConversationStatus: (p: {
+    id: string;
+    status: ConversationStatus;
+    requester?: string;
+  }) => void;
 }
 
 const me = () => useAuthStore.getState().user?.id ?? "";
-const byRecent = (a: Conversation, b: Conversation) => b.updatedAt.localeCompare(a.updatedAt);
+const byRecent = (a: Conversation, b: Conversation) =>
+  b.updatedAt.localeCompare(a.updatedAt);
 const upsert = (list: Conversation[], conv: Conversation) =>
   [...list.filter((c) => c.id !== conv.id), conv].sort(byRecent);
 
@@ -109,7 +143,13 @@ const initial = {
   focus: null as FocusTarget | null,
 };
 
-const emptyThread: Thread = { items: [], hasMore: false, hasNewer: false, loading: false, loaded: false };
+const emptyThread: Thread = {
+  items: [],
+  hasMore: false,
+  hasNewer: false,
+  loading: false,
+  loaded: false,
+};
 
 /** Quoted snapshots inside other messages follow edits and deletions of the original. */
 const refreshQuotes = (items: Message[], source: Message): Message[] =>
@@ -121,7 +161,9 @@ const refreshQuotes = (items: Message[], source: Message): Message[] =>
             ...x.replyTo,
             content: source.deleted ? "" : source.content.slice(0, 140),
             deleted: source.deleted,
-            attachmentKind: source.deleted ? null : (source.attachment?.kind ?? null),
+            attachmentKind: source.deleted
+              ? null
+              : (source.attachment?.kind ?? null),
           },
         }
       : x,
@@ -131,14 +173,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
   ...initial,
 
   loadConversations: async () => {
-    if (get().conversationsStatus === "idle") set({ conversationsStatus: "loading" });
+    if (get().conversationsStatus === "idle")
+      set({ conversationsStatus: "loading" });
     try {
       const conversations = await api.get<Conversation[]>("/conversations");
-      set({ conversations: conversations.sort(byRecent), conversationsStatus: "ready" });
+      set({
+        conversations: conversations.sort(byRecent),
+        conversationsStatus: "ready",
+      });
       const { activeId } = get();
       if (activeId) get().markRead(activeId);
     } catch (err) {
-      if (get().conversationsStatus !== "ready") set({ conversationsStatus: "error" });
+      if (get().conversationsStatus !== "ready")
+        set({ conversationsStatus: "error" });
       throw err;
     }
   },
@@ -157,11 +204,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (existing && (existing.loading || (existing.loaded && !force))) return;
 
     set((s) => ({
-      threads: { ...s.threads, [id]: { ...(existing ?? emptyThread), loading: true } },
+      threads: {
+        ...s.threads,
+        [id]: { ...(existing ?? emptyThread), loading: true },
+      },
     }));
 
     try {
-      const page = await api.get<MessagePage>(`/conversations/${id}/messages?limit=${PAGE_SIZE}`);
+      const page = await api.get<MessagePage>(
+        `/conversations/${id}/messages?limit=${PAGE_SIZE}`,
+      );
       set((s) => {
         const current = s.threads[id]?.items ?? [];
         const newestFetched = page.messages.at(-1)?.id;
@@ -187,7 +239,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     } catch (err) {
       set((s) => {
         const t = s.threads[id];
-        return t ? { threads: { ...s.threads, [id]: { ...t, loading: false } } } : s;
+        return t
+          ? { threads: { ...s.threads, [id]: { ...t, loading: false } } }
+          : s;
       });
       throw err;
     }
@@ -211,14 +265,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
         return {
           threads: {
             ...s.threads,
-            [id]: { ...cur, items: [...older, ...cur.items], hasMore: page.hasMore, loading: false },
+            [id]: {
+              ...cur,
+              items: [...older, ...cur.items],
+              hasMore: page.hasMore,
+              loading: false,
+            },
           },
         };
       });
     } catch (err) {
       set((s) => {
         const cur = s.threads[id];
-        return cur ? { threads: { ...s.threads, [id]: { ...cur, loading: false } } } : s;
+        return cur
+          ? { threads: { ...s.threads, [id]: { ...cur, loading: false } } }
+          : s;
       });
       throw err;
     }
@@ -242,21 +303,29 @@ export const useChatStore = create<ChatState>((set, get) => ({
         return {
           threads: {
             ...s.threads,
-            [id]: { ...cur, items: [...cur.items, ...newer], hasNewer: page.hasNewer, loading: false },
+            [id]: {
+              ...cur,
+              items: [...cur.items, ...newer],
+              hasNewer: page.hasNewer,
+              loading: false,
+            },
           },
         };
       });
     } catch (err) {
       set((s) => {
         const cur = s.threads[id];
-        return cur ? { threads: { ...s.threads, [id]: { ...cur, loading: false } } } : s;
+        return cur
+          ? { threads: { ...s.threads, [id]: { ...cur, loading: false } } }
+          : s;
       });
       throw err;
     }
   },
 
   jumpTo: async (id, messageId) => {
-    const focus = () => set({ focus: { conversationId: id, messageId, nonce: Date.now() } });
+    const focus = () =>
+      set({ focus: { conversationId: id, messageId, nonce: Date.now() } });
     if (get().threads[id]?.items.some((m) => m.id === messageId)) {
       focus();
       return;
@@ -268,7 +337,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set((s) => ({
       threads: {
         ...s.threads,
-        [id]: { items: page.messages, hasMore: page.hasMore, hasNewer: page.hasNewer, loading: false, loaded: true },
+        [id]: {
+          items: page.messages,
+          hasMore: page.hasMore,
+          hasNewer: page.hasNewer,
+          loading: false,
+          loaded: true,
+        },
       },
       focus: { conversationId: id, messageId, nonce: Date.now() },
     }));
@@ -282,28 +357,40 @@ export const useChatStore = create<ChatState>((set, get) => ({
   markRead: (id, force = false) => {
     const conv = get().conversations.find((c) => c.id === id);
     if (!conv || (conv.unreadCount === 0 && !force)) return;
+    // Opening a request must not send a "seen" receipt; that happens once it is accepted.
+    if (isIncomingRequest(conv, me())) return;
     if (conv.unreadCount !== 0) {
       set((s) => ({
-        conversations: s.conversations.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c)),
+        conversations: s.conversations.map((c) =>
+          c.id === id ? { ...c, unreadCount: 0 } : c,
+        ),
       }));
     }
     api.post(`/conversations/${id}/read`).catch(() => {
       // Restore the badge so the next open retries.
       set((s) => ({
         conversations: s.conversations.map((c) =>
-          c.id === id && c.unreadCount === 0 ? { ...c, unreadCount: conv.unreadCount } : c,
+          c.id === id && c.unreadCount === 0
+            ? { ...c, unreadCount: conv.unreadCount }
+            : c,
         ),
       }));
     });
   },
 
   sendMessage: async (id, payload) => {
-    const message = await api.post<Message>(`/conversations/${id}/messages`, payload);
+    const message = await api.post<Message>(
+      `/conversations/${id}/messages`,
+      payload,
+    );
     get().onMessage(message); // de-duplicated against the socket echo
   },
 
   editMessage: async (id, messageId, content) => {
-    const message = await api.patch<Message>(`/conversations/${id}/messages/${messageId}`, { content });
+    const message = await api.patch<Message>(
+      `/conversations/${id}/messages/${messageId}`,
+      { content },
+    );
     get().onMessageUpdated(message);
   },
 
@@ -313,8 +400,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   toggleReaction: async (id, messageId, emoji) => {
-    const message = await api.post<Message>(`/conversations/${id}/messages/${messageId}/reactions`, { emoji });
+    const message = await api.post<Message>(
+      `/conversations/${id}/messages/${messageId}/reactions`,
+      { emoji },
+    );
     get().onMessageUpdated(message);
+  },
+
+  answerRequest: async (id, action) => {
+    const res = await api.post<{ status: ConversationStatus }>(
+      `/conversations/${id}/${action}`,
+    );
+    get().onConversationStatus({
+      id,
+      status: res.status,
+      requester: get().conversations.find((c) => c.id === id)?.requester,
+    });
   },
 
   setReplyTo: (replyTo) => set({ replyTo, editing: null }),
@@ -327,18 +428,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   createGroup: async (name, participantIds) => {
-    const conv = await api.post<Conversation>("/conversations", { name, participantIds });
+    const conv = await api.post<Conversation>("/conversations", {
+      name,
+      participantIds,
+    });
     set((s) => ({ conversations: upsert(s.conversations, conv) }));
     return conv.id;
   },
 
   renameGroup: async (id, name) => {
-    const conv = await api.patch<Conversation>(`/conversations/${id}`, { name });
+    const conv = await api.patch<Conversation>(`/conversations/${id}`, {
+      name,
+    });
     get().onConversationUpdated(conv);
   },
 
   addMembers: async (id, userIds) => {
-    const conv = await api.post<Conversation>(`/conversations/${id}/members`, { userIds });
+    const conv = await api.post<Conversation>(`/conversations/${id}/members`, {
+      userIds,
+    });
     get().onConversationUpdated(conv);
   },
 
@@ -349,7 +457,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
     } else {
       set((s) => ({
         conversations: s.conversations.map((c) =>
-          c.id === id ? { ...c, participants: c.participants.filter((p) => p.id !== userId) } : c,
+          c.id === id
+            ? {
+                ...c,
+                participants: c.participants.filter((p) => p.id !== userId),
+              }
+            : c,
         ),
       }));
     }
@@ -360,7 +473,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     try {
       await get().loadConversations();
       // Don't yank someone out of the history they jumped into.
-      if (activeId && !threads[activeId]?.hasNewer) await get().loadThread(activeId, true);
+      if (activeId && !threads[activeId]?.hasNewer)
+        await get().loadThread(activeId, true);
     } catch {
       /* the next reconnect or user action will retry */
     }
@@ -393,7 +507,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const detached = thread?.hasNewer ?? false; // looking at old history: new messages are "unseen"
     const fromMe = msg.sender === myId;
     const isActive = s.activeId === conv.id;
-    const viewing = isActive && document.visibilityState === "visible" && !detached;
+    const viewing =
+      isActive && document.visibilityState === "visible" && !detached;
     const alreadyKnown = thread?.items.some((m) => m.id === msg.id) ?? false;
     const isNew = !alreadyKnown && conv.lastMessage?.id !== msg.id;
     const counts = !fromMe && !msg.system; // system notices never become unread
@@ -408,20 +523,30 @@ export const useChatStore = create<ChatState>((set, get) => ({
                   ...c,
                   lastMessage: msg,
                   updatedAt: msg.createdAt,
-                  unreadCount: counts && !viewing && isNew ? c.unreadCount + 1 : c.unreadCount,
+                  unreadCount:
+                    counts && !viewing && isNew
+                      ? c.unreadCount + 1
+                      : c.unreadCount,
                 }
               : c,
           )
           .sort(byRecent),
         threads:
           t && !t.hasNewer && !t.items.some((m) => m.id === msg.id)
-            ? { ...state.threads, [conv.id]: { ...t, items: [...t.items, msg] } }
+            ? {
+                ...state.threads,
+                [conv.id]: { ...t, items: [...t.items, msg] },
+              }
             : state.threads,
       };
     });
 
     // Stop showing "typing…" as soon as their message lands.
-    get().onTyping({ conversationId: conv.id, userId: msg.sender, isTyping: false });
+    get().onTyping({
+      conversationId: conv.id,
+      userId: msg.sender,
+      isTyping: false,
+    });
 
     if (counts && isNew) {
       if (viewing) {
@@ -431,7 +556,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const sender = conv.participants.find((p) => p.id === msg.sender);
         const name = msg.senderName ?? sender?.displayName ?? "New message";
         toast(conv.isGroup ? conversationTitle(conv, myId) : name, {
-          description: conv.isGroup ? `${name.split(" ")[0]}: ${messageSummary(msg)}` : messageSummary(msg),
+          description: conv.isGroup
+            ? `${name.split(" ")[0]}: ${messageSummary(msg)}`
+            : messageSummary(msg),
         });
       }
     }
@@ -454,7 +581,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
             }
           : s.threads,
         conversations: s.conversations.map((c) =>
-          c.id === msg.conversation && c.lastMessage?.id === msg.id ? { ...c, lastMessage: msg } : c,
+          c.id === msg.conversation && c.lastMessage?.id === msg.id
+            ? { ...c, lastMessage: msg }
+            : c,
         ),
         // Keep the composer's quote/edit target current too.
         replyTo: s.replyTo?.id === msg.id ? msg : s.replyTo,
@@ -471,7 +600,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
           [conversationId]: {
             ...t,
             items: t.items.map((m) =>
-              m.sender !== userId && !m.readBy.includes(userId) ? { ...m, readBy: [...m.readBy, userId] } : m,
+              m.sender !== userId && !m.readBy.includes(userId)
+                ? { ...m, readBy: [...m.readBy, userId] }
+                : m,
             ),
           },
         },
@@ -486,9 +617,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const target =
         t?.items.find((m) => m.id === messageId) ??
         (conv?.lastMessage?.id === messageId ? conv.lastMessage : undefined);
-      const wasUnread = !!target && !target.deleted && target.sender !== myId && !target.readBy.includes(myId);
+      const wasUnread =
+        !!target &&
+        !target.deleted &&
+        target.sender !== myId &&
+        !target.readBy.includes(myId);
       const wipe = (m: Message): Message =>
-        m.id === messageId ? { ...m, deleted: true, content: "", reactions: [], attachment: null } : m;
+        m.id === messageId
+          ? {
+              ...m,
+              deleted: true,
+              content: "",
+              reactions: [],
+              attachment: null,
+            }
+          : m;
 
       return {
         threads: t
@@ -496,10 +639,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ...s.threads,
               [conversationId]: {
                 ...t,
-                items: refreshQuotes(
-                  t.items.map(wipe),
-                  { ...(target ?? ({} as Message)), id: messageId, deleted: true, content: "", attachment: null } as Message,
-                ),
+                items: refreshQuotes(t.items.map(wipe), {
+                  ...(target ?? ({} as Message)),
+                  id: messageId,
+                  deleted: true,
+                  content: "",
+                  attachment: null,
+                } as Message),
               },
             }
           : s.threads,
@@ -508,7 +654,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ? {
                 ...c,
                 lastMessage: c.lastMessage ? wipe(c.lastMessage) : null,
-                unreadCount: wasUnread ? Math.max(0, c.unreadCount - 1) : c.unreadCount,
+                unreadCount: wasUnread
+                  ? Math.max(0, c.unreadCount - 1)
+                  : c.unreadCount,
               }
             : c,
         ),
@@ -527,20 +675,28 @@ export const useChatStore = create<ChatState>((set, get) => ({
       set((s) => {
         const list = s.typing[conversationId];
         if (!list?.includes(userId)) return s;
-        return { typing: { ...s.typing, [conversationId]: list.filter((id) => id !== userId) } };
+        return {
+          typing: {
+            ...s.typing,
+            [conversationId]: list.filter((id) => id !== userId),
+          },
+        };
       });
 
     if (!isTyping) return remove();
 
     set((s) => {
       const list = s.typing[conversationId] ?? [];
-      return list.includes(userId) ? s : { typing: { ...s.typing, [conversationId]: [...list, userId] } };
+      return list.includes(userId)
+        ? s
+        : { typing: { ...s.typing, [conversationId]: [...list, userId] } };
     });
     // Safety net in case the "stopped typing" event is lost.
     typingTimers.set(key, setTimeout(remove, TYPING_TTL_MS));
   },
 
-  onPresenceList: (ids) => set({ online: Object.fromEntries(ids.map((id) => [id, true])) }),
+  onPresenceList: (ids) =>
+    set({ online: Object.fromEntries(ids.map((id) => [id, true])) }),
 
   onPresenceUpdate: ({ userId, online, lastSeen }) =>
     set((s) => ({
@@ -548,23 +704,62 @@ export const useChatStore = create<ChatState>((set, get) => ({
       lastSeen: lastSeen ? { ...s.lastSeen, [userId]: lastSeen } : s.lastSeen,
     })),
 
-  onConversationNew: (conv) => set((s) => ({ conversations: upsert(s.conversations, conv) })),
+  onConversationNew: (conv) =>
+    set((s) => ({ conversations: upsert(s.conversations, conv) })),
 
   onConversationUpdated: (patch) =>
     set((s) => ({
       conversations: s.conversations.map((c) =>
         c.id === patch.id
-          ? { ...c, name: patch.name, admin: patch.admin, participants: patch.participants }
+          ? {
+              ...c,
+              name: patch.name,
+              admin: patch.admin,
+              participants: patch.participants,
+            }
           : c,
       ),
     })),
+
+  onConversationStatus: ({ id, status }) => {
+    const conv = get().conversations.find((c) => c.id === id);
+    if (!conv) return;
+    if (status === "declined" && conv.requester !== me()) {
+      // I declined it: it disappears for me (the sender sees it as "not accepted").
+      set((s) => {
+        const { [id]: _gone, ...threads } = s.threads;
+        return {
+          conversations: s.conversations.filter((c) => c.id !== id),
+          threads,
+        };
+      });
+      return;
+    }
+    if (conv.status === status) return; // our own REST response and the socket echo both land here
+    set((s) => ({
+      conversations: s.conversations.map((c) =>
+        c.id === id ? { ...c, status } : c,
+      ),
+    }));
+    // I just accepted it and I'm looking at it: now the sender may see that it was read.
+    if (status === "active" && conv.requester !== me() && get().activeId === id)
+      get().markRead(id, true);
+    if (status === "active" && conv.requester === me()) {
+      const who =
+        conv.participants.find((p) => p.id !== me())?.displayName ?? "They";
+      toast.success(`${who} accepted your request`);
+    }
+  },
 
   onConversationRemoved: ({ id }) => {
     const conv = get().conversations.find((c) => c.id === id);
     if (!conv) return; // already handled locally (we left on purpose)
     set((s) => {
       const { [id]: _gone, ...threads } = s.threads;
-      return { conversations: s.conversations.filter((c) => c.id !== id), threads };
+      return {
+        conversations: s.conversations.filter((c) => c.id !== id),
+        threads,
+      };
     });
     if (get().activeId === id || document.visibilityState === "visible") {
       toast(`You were removed from “${conv.name ?? "a group"}”`);

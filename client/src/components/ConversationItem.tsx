@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { UserAvatar } from "@/components/UserAvatar";
-import { conversationTitle, otherUser, previewText } from "@/lib/conversation";
+import { Lock } from "lucide-react";
+import { conversationTitle, isIncomingRequest, otherUser, previewText } from "@/lib/conversation";
 import type { Conversation } from "@/lib/types";
 import { cn, formatListTime } from "@/lib/utils";
 import { useChatStore } from "@/store/chat";
@@ -21,6 +22,9 @@ export function ConversationItem({
   const title = conversationTitle(conversation, meId);
   const unread = conversation.unreadCount;
   const isTyping = !!typing && typing.length > 0;
+  const incoming = isIncomingRequest(conversation, meId);
+  const outgoingPending = !conversation.isGroup && conversation.status === "pending" && !incoming;
+  const declined = conversation.status === "declined";
 
   return (
     <Link
@@ -41,7 +45,10 @@ export function ConversationItem({
       />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
-          <span className={cn("truncate text-sm", unread > 0 ? "font-semibold" : "font-medium")}>{title}</span>
+          <span className={cn("flex min-w-0 items-center gap-1 text-sm", unread > 0 ? "font-semibold" : "font-medium")}>
+            <span className="truncate">{title}</span>
+            {other?.isPrivate && <Lock className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="Private account" />}
+          </span>
           <span
             className={cn("shrink-0 text-xs", unread > 0 ? "font-medium text-primary" : "text-muted-foreground")}
           >
@@ -55,7 +62,13 @@ export function ConversationItem({
               isTyping ? "font-medium text-primary" : unread > 0 ? "text-foreground" : "text-muted-foreground",
             )}
           >
-            {isTyping ? "typing…" : previewText(conversation, meId)}
+            {isTyping
+              ? "typing…"
+              : declined
+                ? "Request not accepted"
+                : outgoingPending
+                  ? `Request sent · ${previewText(conversation, meId)}`
+                  : previewText(conversation, meId)}
           </span>
           {unread > 0 && (
             <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">

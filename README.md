@@ -14,6 +14,7 @@ MongoDB · Express · React · Node.js, written end-to-end in TypeScript. UI bui
 - Edit and delete your own messages ("edited" label), in-chat search with jump-to-result
 - Images and files: attach, drag-and-drop or paste; upload progress, inline previews, lightbox
 - Group management: rename, add/remove members, leave, admin rights (passed on when the admin leaves), system notices
+- Private accounts and chat requests (see below)
 - Details panel with members, and shared Photos/Files for any chat
 - Infinite scroll through message history (cursor pagination)
 - Resyncs automatically after a dropped connection
@@ -106,6 +107,7 @@ Socket.IO Redis adapter and move the presence map to Redis.
 | GET | `/api/users?q=` | Search people |
 | GET | `/api/conversations` | My conversations with last message and unread count |
 | POST | `/api/conversations` | `{ userId }` for a 1:1 chat, or `{ name, participantIds }` for a group |
+| PATCH | `/api/users/me` | Turn the private-account setting on/off `{ isPrivate }` |
 | GET | `/api/conversations/:id` | One conversation |
 | PATCH | `/api/conversations/:id` | Rename a group `{ name }` (admin) |
 | POST | `/api/conversations/:id/members` | Add members `{ userIds }` (admin) |
@@ -116,13 +118,30 @@ Socket.IO Redis adapter and move the presence map to Redis.
 | POST | `/api/conversations/:id/messages` | Send `{ content, replyTo?, attachmentId? }` |
 | PATCH | `/api/conversations/:id/messages/:messageId` | Edit my message `{ content }` |
 | POST | `/api/conversations/:id/messages/:messageId/reactions` | Toggle a reaction `{ emoji }` |
+| POST | `/api/conversations/:id/accept` | Accept a pending chat request (receiver only) |
+| POST | `/api/conversations/:id/decline` | Decline a pending chat request (receiver only) |
 | POST | `/api/conversations/:id/read` | Mark everything read |
 | DELETE | `/api/conversations/:id/messages/:messageId` | Delete my message |
 | POST | `/api/uploads` | Multipart upload (field `file`, max 10 MB) → `{ id, url, name, size, mime, kind }` |
 
 Socket events — server → client: `message:new`, `message:updated`, `message:deleted`,
 `messages:read`, `typing`, `presence:list`, `presence:update`, `conversation:new`,
-`conversation:updated`, `conversation:removed`. Client → server: `typing`.
+`conversation:updated`, `conversation:removed`, `conversation:status`. Client → server: `typing`.
+
+### Private accounts and chat requests
+
+Turn on **Private account** from the account menu. Then:
+
+- The first time someone starts a chat with you, the conversation is a *request*: they can send **one** short text
+  intro (200 characters, no files, no replies) and nothing else.
+- You see it under **Requests** in the sidebar and choose **Accept** or **Decline**. Until you accept, you can't reply
+  or react, and opening it doesn't send a "seen" receipt.
+- Accepting makes it a normal chat. Declining removes it for you; the sender is told it wasn't accepted.
+- If you (private) message someone first, no request is needed.
+- A private account can only be added to a group by someone you already chat with.
+
+State lives on `Conversation.status` (`active` | `pending` | `declined`) and `Conversation.requester`; chats created
+before this feature have no status and count as `active`.
 
 ### Uploads
 

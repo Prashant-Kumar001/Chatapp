@@ -15,6 +15,8 @@ const userSchema = new Schema(
     // Never returned unless explicitly selected (login only).
     passwordHash: { type: String, required: true, select: false },
     lastSeen: { type: Date, default: Date.now },
+    // Private accounts: strangers can only send one short intro message until the owner accepts.
+    isPrivate: { type: Boolean, default: false },
   },
   { timestamps: true },
 );

@@ -1,4 +1,4 @@
-import { Loader2, Search, UserPlus, Users } from "lucide-react";
+import { Loader2, Lock, Search, UserPlus, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -218,8 +218,14 @@ export function NewChatDialog({
 function Person({ user }: { user: User }) {
   return (
     <span className="min-w-0">
-      <span className="block truncate text-sm font-medium">{user.displayName}</span>
-      <span className="block truncate text-xs text-muted-foreground">@{user.username}</span>
+      <span className="flex items-center gap-1 text-sm font-medium">
+        <span className="truncate">{user.displayName}</span>
+        {user.isPrivate && <Lock className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="Private account" />}
+      </span>
+      <span className="block truncate text-xs text-muted-foreground">
+        @{user.username}
+        {user.isPrivate && " · Private, they'll need to accept"}
+      </span>
     </span>
   );
 }
