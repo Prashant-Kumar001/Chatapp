@@ -15,6 +15,11 @@ MongoDB · Express · React · Node.js, written end-to-end in TypeScript. UI bui
 - Images and files: attach, drag-and-drop or paste; upload progress, inline previews, lightbox
 - Group management: rename, add/remove members, leave, admin rights (passed on when the admin leaves), system notices
 - Private accounts and chat requests (see below)
+- Profiles: photo, bio, display name, optional email; avatars show in lists, chats and group messages
+- Block / unblock people, with a blocked list in Settings
+- Pinned messages (up to 3 per chat) with a bar above the chat
+- Desktop notifications and a message chime, plus per-chat mute (saved on the device)
+- Account basics: change password, forgot/reset password by email, delete account (see below)
 - Details panel with members, and shared Photos/Files for any chat
 - Infinite scroll through message history (cursor pagination)
 - Resyncs automatically after a dropped connection
@@ -71,7 +76,7 @@ Vercel preview deployments have different URLs, so add them to `CLIENT_ORIGIN` i
 
 ## Project layout
 
-```
+```text
 server/src
   index.ts              Express app, middleware, static serving, startup/shutdown
   config.ts             Environment config
@@ -107,7 +112,15 @@ Socket.IO Redis adapter and move the presence map to Redis.
 | GET | `/api/users?q=` | Search people |
 | GET | `/api/conversations` | My conversations with last message and unread count |
 | POST | `/api/conversations` | `{ userId }` for a 1:1 chat, or `{ name, participantIds }` for a group |
-| PATCH | `/api/users/me` | Turn the private-account setting on/off `{ isPrivate }` |
+| PATCH | `/api/users/me` | Update `{ displayName?, bio?, email?, isPrivate? }` (empty email removes it) |
+| POST · DELETE | `/api/users/me/avatar` | Upload (multipart `file`, image, max 5 MB) / remove my profile photo |
+| PATCH | `/api/users/me/password` | `{ currentPassword, newPassword }` → fresh token; other sessions are signed out |
+| DELETE | `/api/users/me` | `{ password }` — delete my account |
+| GET | `/api/users/blocked` | People I blocked |
+| POST · DELETE | `/api/users/:id/block` | Block / unblock |
+| POST | `/api/auth/forgot` | `{ identifier }` (username or email): emails a reset link; always answers the same |
+| POST | `/api/auth/reset` | `{ token, password }` |
+| POST · DELETE | `/api/conversations/:id/messages/:messageId/pin` | Pin / unpin (max 3 per chat) |
 | GET | `/api/conversations/:id` | One conversation |
 | PATCH | `/api/conversations/:id` | Rename a group `{ name }` (admin) |
 | POST | `/api/conversations/:id/members` | Add members `{ userIds }` (admin) |
@@ -126,22 +139,46 @@ Socket.IO Redis adapter and move the presence map to Redis.
 
 Socket events — server → client: `message:new`, `message:updated`, `message:deleted`,
 `messages:read`, `typing`, `presence:list`, `presence:update`, `conversation:new`,
-`conversation:updated`, `conversation:removed`, `conversation:status`. Client → server: `typing`.
+`conversation:updated`, `conversation:removed`, `conversation:status`, `conversation:pins`, `user:updated`,
+`block:update`. Client → server: `typing`.
 
 ### Private accounts and chat requests
 
-Turn on **Private account** from the account menu. Then:
+Turn on **Private account** under *Settings -> Privacy*. Then:
 
 - The first time someone starts a chat with you, the conversation is a *request*: they can send **one** short text
   intro (200 characters, no files, no replies) and nothing else.
 - You see it under **Requests** in the sidebar and choose **Accept** or **Decline**. Until you accept, you can't reply
   or react, and opening it doesn't send a "seen" receipt.
-- Accepting makes it a normal chat. Declining removes it for you; the sender is told it wasn't accepted.
+- Accepting makes it a normal chat. Declined requests move to a **Declined** section of the Requests tab, so you can still
+  accept one later. The sender is only ever told it wasn't accepted (and told again if you accept).
 - If you (private) message someone first, no request is needed.
 - A private account can only be added to a group by someone you already chat with.
 
 State lives on `Conversation.status` (`active` | `pending` | `declined`) and `Conversation.requester`; chats created
 before this feature have no status and count as `active`.
+
+### Profiles, blocking, pins, notifications and accounts
+
+- **Profile** (*Settings -> Profile*): photo, display name, a 160-character bio and an optional email. Changes reach
+  everyone's open chats live. Photos are stored like other uploads (Cloudinary or local disk) in an `avatars` folder.
+- **Blocking**: a blocked person can't message you, add you to groups, or find you in search, and isn't told. You can't
+  message them either until you unblock. A pending request from someone you block is declined.
+- **Pins**: any member can pin up to 3 messages per chat from the message menu. A "pinned a message" notice is posted.
+  Deleting a pinned message unpins it.
+- **Notifications**: *Settings -> Alerts* turns on desktop notifications (asks the browser for permission) and a chime. A
+  chat can be muted from its details panel. These are stored in the browser's `localStorage`, per device. They work
+  while Chatter is open in a tab; there is no web push for a closed browser.
+- **Passwords**: change it in *Settings -> Account*; all other devices are signed out (JWTs carry a `tokenVersion`).
+  *Forgot password?* on the sign-in page emails a link (`APP_URL/reset-password?token=…`, valid 30 minutes, single use).
+  Only accounts with an email can use it, so add one in *Settings -> Profile*.
+- **Delete account**: asks for your password, signs you out everywhere, clears name/photo/bio/email, removes you from groups
+  (passing on admin) and leaves your old messages under "Deleted user".
+
+**Email setup.** Create a free [Resend](https://resend.com) API key and set `RESEND_API_KEY` (and `MAIL_FROM`, e.g.
+`Chatter <noreply@yourdomain.com>`) on the server, plus `APP_URL` (your Vercel URL; defaults to the first
+`CLIENT_ORIGIN`). Without `RESEND_API_KEY` the reset link is only written to the server log (`[mail:dev]`). Resend's
+shared `onboarding@resend.dev` sender only delivers to your own account email until you verify a domain.
 
 ### Uploads
 

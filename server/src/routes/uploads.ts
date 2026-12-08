@@ -8,14 +8,30 @@ import { saveFile } from "../storage";
 import { HttpError, asyncHandler } from "../utils/errors";
 
 /** Only formats we can positively identify from their first bytes are treated as images. */
-const IMAGE_TYPES = [
-  { ext: ".png", mime: "image/png", test: (b: Buffer) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) },
-  { ext: ".jpg", mime: "image/jpeg", test: (b: Buffer) => b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) },
-  { ext: ".gif", mime: "image/gif", test: (b: Buffer) => b.subarray(0, 4).toString("latin1") === "GIF8" },
+export const IMAGE_TYPES = [
+  {
+    ext: ".png",
+    mime: "image/png",
+    test: (b: Buffer) =>
+      b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])),
+  },
+  {
+    ext: ".jpg",
+    mime: "image/jpeg",
+    test: (b: Buffer) =>
+      b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
+  },
+  {
+    ext: ".gif",
+    mime: "image/gif",
+    test: (b: Buffer) => b.subarray(0, 4).toString("latin1") === "GIF8",
+  },
   {
     ext: ".webp",
     mime: "image/webp",
-    test: (b: Buffer) => b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP",
+    test: (b: Buffer) =>
+      b.subarray(0, 4).toString("latin1") === "RIFF" &&
+      b.subarray(8, 12).toString("latin1") === "WEBP",
   },
 ] as const;
 export const IMAGE_EXTS = new Set<string>(IMAGE_TYPES.map((t) => t.ext));
@@ -25,7 +41,10 @@ function cleanName(raw: string) {
   const utf8 = Buffer.from(raw, "latin1").toString("utf8");
   const base = utf8.split(/[\\/]/).pop() ?? "file";
   // eslint-disable-next-line no-control-regex
-  const cleaned = base.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 120);
+  const cleaned = base
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .trim()
+    .slice(0, 120);
   return cleaned || "file";
 }
 

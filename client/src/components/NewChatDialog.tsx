@@ -188,6 +188,7 @@ export function NewChatDialog({
                         id={u.id}
                         name={u.displayName}
                         online={online[u.id]}
+                        src={u.avatarUrl}
                         className="h-9 w-9"
                       />
                       <Person user={u} />
@@ -203,6 +204,7 @@ export function NewChatDialog({
                         id={u.id}
                         name={u.displayName}
                         online={online[u.id]}
+                        src={u.avatarUrl}
                         className="h-9 w-9"
                       />
                       <Person user={u} />

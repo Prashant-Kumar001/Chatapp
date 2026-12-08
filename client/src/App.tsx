@@ -4,6 +4,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthPage } from "@/pages/AuthPage";
 import { ChatPage } from "@/pages/ChatPage";
+import { ForgotPasswordPage, ResetPasswordPage } from "@/pages/RecoverPage";
 import { useAuthStore } from "@/store/auth";
 import { useThemeStore } from "@/store/theme";
 
@@ -11,7 +12,6 @@ export default function App() {
   const status = useAuthStore((s) => s.status);
   const init = useAuthStore((s) => s.init);
   const theme = useThemeStore((s) => s.theme);
-
 
   useEffect(() => {
     void init();
@@ -35,6 +35,9 @@ export default function App() {
               status === "authed" ? <Navigate to="/" replace /> : <AuthPage />
             }
           />
+          {/* Recovery pages work whether or not someone is signed in (the emailed link may open in any browser). */}
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           {/* ChatPage is a layout route so switching conversations never remounts it (or reconnects the socket). */}
           <Route
             path="/"

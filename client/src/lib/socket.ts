@@ -6,6 +6,8 @@ import type {
   ConversationPatch,
   ConversationStatus,
   Message,
+  PinPreview,
+  User,
 } from "./types";
 import { SERVER_URL } from "./env";
 
@@ -63,6 +65,13 @@ export function connectSocket(token: string) {
     (p: { id: string; status: ConversationStatus; requester?: string }) =>
       chat().onConversationStatus(p),
   );
+  s.on("conversation:pins", (p: { id: string; pins: PinPreview[] }) =>
+    chat().onPins(p),
+  );
+  s.on("block:update", (p: { userId: string; blocked: boolean }) =>
+    chat().onBlockUpdate(p),
+  );
+  s.on("user:updated", (u: User) => chat().onUserUpdated(u));
 }
 
 export function disconnectSocket() {

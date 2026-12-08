@@ -6,6 +6,8 @@ import {
   Download,
   MoreHorizontal,
   Pencil,
+  Pin,
+  PinOff,
   Reply,
   SmilePlus,
   Trash2,
@@ -40,12 +42,17 @@ interface Props {
   /** Arrived just now: gets a small entrance animation. */
   fresh: boolean;
   highlighted: boolean;
+  /** Pinned in this chat (shows a small pin and flips the menu entry to Unpin). */
+  pinned: boolean;
+  /** Sender's profile photo, for the avatar next to group messages. */
+  avatarUrl?: string;
   nameOf: (userId: string) => string;
   onReply: (m: Message) => void;
   onEdit: (m: Message) => void;
   onDelete: (m: Message) => void;
   onReact: (m: Message, emoji: string) => void;
   onJump: (messageId: string) => void;
+  onPin: (m: Message, pinned: boolean) => void;
   onOpenImage: (a: Attachment) => void;
 }
 
@@ -169,12 +176,15 @@ function MessageBubbleImpl({
   endsCluster,
   fresh,
   highlighted,
+  pinned,
+  avatarUrl,
   nameOf,
   onReply,
   onEdit,
   onDelete,
   onReact,
   onJump,
+  onPin,
   onOpenImage,
 }: Props) {
   if (message.system) {
@@ -213,7 +223,7 @@ function MessageBubbleImpl({
     >
       {isGroup && !mine && (
         <div className="w-7 shrink-0">
-          {endsCluster && <UserAvatar id={message.sender} name={nameOf(message.sender)} className="h-7 w-7 text-[10px]" />}
+          {endsCluster && <UserAvatar id={message.sender} name={nameOf(message.sender)} src={avatarUrl} className="h-7 w-7 text-[10px]" />}
         </div>
       )}
 
@@ -266,6 +276,7 @@ function MessageBubbleImpl({
               mine && !message.deleted ? "text-white/80" : "text-muted-foreground",
             )}
           >
+            {pinned && <Pin className="h-3 w-3" aria-label="Pinned" />}
             {message.edited && !message.deleted && <span>edited</span>}
             {formatTime(message.createdAt)}
             {mine &&
@@ -353,6 +364,9 @@ function MessageBubbleImpl({
                   <Copy /> Copy text
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onSelect={() => onPin(message, pinned)}>
+                {pinned ? <PinOff /> : <Pin />} {pinned ? "Unpin" : "Pin"}
+              </DropdownMenuItem>
               {mine && (
                 <>
                   <DropdownMenuItem onSelect={() => onEdit(message)}>

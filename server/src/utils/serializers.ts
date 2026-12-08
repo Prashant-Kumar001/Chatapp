@@ -4,16 +4,39 @@ import type {
   ConversationLean,
   MessageLean,
   NamedRef,
+  PinnedLean,
   ReplyLean,
   UserLean,
 } from "../types";
 
-export const toUserDTO = (u: UserLean) => ({
-  id: u._id.toString(),
-  username: u.username,
-  displayName: u.displayName,
-  lastSeen: u.lastSeen?.toISOString(),
-  isPrivate: Boolean(u.isPrivate),
+/** What other people may see about an account. Deleted accounts are reduced to a placeholder. */
+export const toUserDTO = (u: UserLean) =>
+  u.deleted
+    ? {
+        id: u._id.toString(),
+        username: u.username,
+        displayName: "Deleted user",
+        bio: "",
+        avatarUrl: undefined as string | undefined,
+        lastSeen: undefined as string | undefined,
+        isPrivate: false,
+        deleted: true,
+      }
+    : {
+        id: u._id.toString(),
+        username: u.username,
+        displayName: u.displayName,
+        bio: u.bio ?? "",
+        avatarUrl: u.avatarUrl,
+        lastSeen: u.lastSeen?.toISOString(),
+        isPrivate: Boolean(u.isPrivate),
+        deleted: false,
+      };
+
+/** The signed-in user's own account: adds private fields (email) that nobody else gets. */
+export const toSelfDTO = (u: UserLean) => ({
+  ...toUserDTO(u),
+  email: u.email ?? "",
 });
 
 const isNamed = (v: unknown): v is NamedRef =>
@@ -70,9 +93,28 @@ export const toMessageDTO = (m: MessageLean) => ({
   createdAt: m.createdAt.toISOString(),
 });
 
+/** Pinned messages as small previews (deleted ones are dropped). */
+export const toPinsDTO = (pinned: PinnedLean[] = []) =>
+  pinned.flatMap((p) => {
+    const m = p.message;
+    if (!m || !("content" in m) || m.deleted) return [];
+    return [
+      {
+        messageId: m._id.toString(),
+        content: m.content.slice(0, 120),
+        senderName: refName(m.sender) ?? "",
+        attachmentKind: m.attachment?.kind ?? null,
+        pinnedBy: p.by.toString(),
+        pinnedAt: p.at.toISOString(),
+      },
+    ];
+  });
+
 export const toConversationDTO = (
   c: ConversationLean,
   unreadCount: number,
+  meId: string,
+  blockedByMe: ReadonlySet<string> = new Set(),
 ) => ({
   id: c._id.toString(),
   isGroup: c.isGroup,
@@ -82,8 +124,19 @@ export const toConversationDTO = (
   status: c.status ?? "active",
   requester: c.requester?.toString(),
   participants: c.participants.map(toUserDTO),
+  pins: toPinsDTO(c.pinned),
+  // Only the blocker is told about a block; the blocked person just finds they can't send.
+  blockedByMe:
+    !c.isGroup &&
+    c.participants.some(
+      (p) => p._id.toString() !== meId && blockedByMe.has(p._id.toString()),
+    ),
   lastMessage: c.lastMessage ? toMessageDTO(c.lastMessage) : null,
-  unreadCount,
+  // A request I declined stays in my Requests tab but must not nag me with a badge.
+  unreadCount:
+    c.status === "declined" && c.requester?.toString() !== meId
+      ? 0
+      : unreadCount,
   createdAt: c.createdAt.toISOString(),
   updatedAt: c.updatedAt.toISOString(),
 });

@@ -5,6 +5,12 @@ export interface User {
   lastSeen?: string;
   /** Private accounts: new people must send a request that the owner accepts. */
   isPrivate?: boolean;
+  bio?: string;
+  avatarUrl?: string;
+  /** Anonymised placeholder left behind by a deleted account. */
+  deleted?: boolean;
+  /** Only present on your own account. */
+  email?: string;
 }
 
 export interface Reaction {
@@ -58,6 +64,16 @@ export interface ConversationPatch {
   participants: User[];
 }
 
+/** Small preview of a pinned message, shown in the bar above the chat. */
+export interface PinPreview {
+  messageId: string;
+  content: string;
+  senderName: string;
+  attachmentKind: "image" | "file" | null;
+  pinnedBy: string;
+  pinnedAt: string;
+}
+
 export type ConversationStatus = "active" | "pending" | "declined";
 
 export interface Conversation {
@@ -70,6 +86,9 @@ export interface Conversation {
   status: ConversationStatus;
   requester?: string;
   participants: User[];
+  pins: PinPreview[];
+  /** 1:1 chats only: I blocked the other person. */
+  blockedByMe: boolean;
   lastMessage: Message | null;
   unreadCount: number;
   createdAt: string;

@@ -9,6 +9,12 @@ export interface UserLean {
   displayName: string;
   lastSeen?: Date;
   isPrivate?: boolean;
+  bio?: string;
+  avatarUrl?: string;
+  email?: string;
+  deleted?: boolean;
+  blocked?: Types.ObjectId[];
+  tokenVersion?: number;
 }
 
 /** A user populated with just a name (message senders). */
@@ -49,6 +55,40 @@ export interface MessageLean {
   createdAt: Date;
 }
 
+/** A pinned message after `populate("pinned.message")`. */
+export interface PinnedLean {
+  message:
+    | {
+        _id: Types.ObjectId;
+        content: string;
+        sender: Types.ObjectId | NamedRef;
+        attachment?: AttachmentLean | null;
+        deleted: boolean;
+        system?: boolean;
+      }
+    | Types.ObjectId
+    | null;
+  by: Types.ObjectId;
+  at: Date;
+}
+
+/** A pinned message after `populate("pinned.message")`. */
+export interface PinnedLean {
+  message:
+    | {
+        _id: Types.ObjectId;
+        content: string;
+        sender: Types.ObjectId | NamedRef;
+        attachment?: AttachmentLean | null;
+        deleted: boolean;
+        system?: boolean;
+      }
+    | Types.ObjectId
+    | null;
+  by: Types.ObjectId;
+  at: Date;
+}
+
 export interface ConversationLean {
   _id: Types.ObjectId;
   isGroup: boolean;
@@ -58,6 +98,7 @@ export interface ConversationLean {
   status?: ConversationStatus;
   requester?: Types.ObjectId;
   participants: UserLean[];
+  pinned?: PinnedLean[];
   lastMessage?: MessageLean | null;
   createdAt: Date;
   updatedAt: Date;
@@ -71,5 +112,6 @@ export interface ConversationMembers {
   admin?: Types.ObjectId;
   status?: ConversationStatus;
   requester?: Types.ObjectId;
+  pinned?: { message: Types.ObjectId; by: Types.ObjectId; at: Date }[];
   participants: Types.ObjectId[];
 }

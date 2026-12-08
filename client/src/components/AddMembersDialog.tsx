@@ -52,7 +52,9 @@ export function AddMembersDialog({
     setSearching(true);
     const timer = setTimeout(async () => {
       try {
-        const result = await api.get<User[]>(`/users?q=${encodeURIComponent(query)}`);
+        const result = await api.get<User[]>(
+          `/users?q=${encodeURIComponent(query)}`,
+        );
         if (!cancelled) setUsers(result.filter((u) => !memberIds.has(u.id)));
       } catch (err) {
         if (!cancelled) toast.error(errorMessage(err));
@@ -93,7 +95,8 @@ export function AddMembersDialog({
         <DialogHeader>
           <DialogTitle>Add people</DialogTitle>
           <DialogDescription>
-            They'll see the whole conversation from the moment they join. {remainingRoom} spots left.
+            They'll see the whole conversation from the moment they join.{" "}
+            {remainingRoom} spots left.
           </DialogDescription>
         </DialogHeader>
 
@@ -111,7 +114,11 @@ export function AddMembersDialog({
         <ScrollArea className="h-60 rounded-md border">
           {users.length === 0 ? (
             <div className="flex h-60 items-center justify-center px-6 text-center text-sm text-muted-foreground">
-              {searching ? <Loader2 className="h-5 w-5 animate-spin" /> : "No one else to add."}
+              {searching ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                "No one else to add."
+              )}
             </div>
           ) : (
             <ul className="p-1">
@@ -120,14 +127,26 @@ export function AddMembersDialog({
                   <label className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 transition-colors hover:bg-accent">
                     <Checkbox
                       checked={selected.has(u.id)}
-                      disabled={!selected.has(u.id) && selected.size >= remainingRoom}
+                      disabled={
+                        !selected.has(u.id) && selected.size >= remainingRoom
+                      }
                       onCheckedChange={(c) => toggle(u.id, c === true)}
                       aria-label={`Add ${u.displayName}`}
                     />
-                    <UserAvatar id={u.id} name={u.displayName} online={online[u.id]} className="h-9 w-9" />
+                    <UserAvatar
+                      id={u.id}
+                      name={u.displayName}
+                      online={online[u.id]}
+                      src={u.avatarUrl}
+                      className="h-9 w-9"
+                    />
                     <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium">{u.displayName}</span>
-                      <span className="block truncate text-xs text-muted-foreground">@{u.username}</span>
+                      <span className="block truncate text-sm font-medium">
+                        {u.displayName}
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        @{u.username}
+                      </span>
                     </span>
                   </label>
                 </li>
@@ -137,7 +156,9 @@ export function AddMembersDialog({
         </ScrollArea>
 
         <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">{selected.size} selected</p>
+          <p className="text-sm text-muted-foreground">
+            {selected.size} selected
+          </p>
           <Button onClick={submit} disabled={selected.size === 0 || submitting}>
             {submitting && <Loader2 className="animate-spin" />}
             Add to group

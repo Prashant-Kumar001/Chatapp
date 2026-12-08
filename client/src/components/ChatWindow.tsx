@@ -12,6 +12,8 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { ChatSearch } from "@/components/ChatSearch";
+import { BlockedBar } from "@/components/BlockedBar";
+import { PinnedBar } from "@/components/PinnedBar";
 import { Composer, type ComposerHandle } from "@/components/Composer";
 import { IntroHint, RequestBar } from "@/components/RequestBar";
 import { MessageBubble } from "@/components/MessageBubble";
@@ -51,6 +53,8 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
   const jumpToLatest = useChatStore((s) => s.jumpToLatest);
   const deleteMessage = useChatStore((s) => s.deleteMessage);
   const toggleReaction = useChatStore((s) => s.toggleReaction);
+  const pinMessage = useChatStore((s) => s.pinMessage);
+  const unpinMessage = useChatStore((s) => s.unpinMessage);
   const setReplyTo = useChatStore((s) => s.setReplyTo);
   const setEditing = useChatStore((s) => s.setEditing);
   const openImage = useLightbox((s) => s.open);
@@ -187,6 +191,19 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
     },
     [toggleReaction, conversationId],
   );
+  const onPin = useCallback(
+    (m: Message, pinned: boolean) => {
+      (pinned
+        ? unpinMessage(conversationId, m.id)
+        : pinMessage(conversationId, m.id)
+      )
+        .then(() =>
+          toast.success(pinned ? "Message unpinned" : "Message pinned"),
+        )
+        .catch((err) => toast.error(errorMessage(err)));
+    },
+    [pinMessage, unpinMessage, conversationId],
+  );
   const onJump = useCallback(
     (messageId: string) => {
       jumpTo(conversationId, messageId).catch((err) =>
@@ -194,6 +211,16 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
       );
     },
     [jumpTo, conversationId],
+  );
+
+  const avatars = useMemo(() => {
+    const m = new Map<string, string>();
+    conv?.participants.forEach((p) => p.avatarUrl && m.set(p.id, p.avatarUrl));
+    return m;
+  }, [conv?.participants]);
+  const pinnedIds = useMemo(
+    () => new Set(conv?.pins.map((p) => p.messageId)),
+    [conv?.pins],
   );
 
   const rows = useMemo(
@@ -267,6 +294,7 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
             name={title}
             group={conv.isGroup}
             online={otherOnline}
+            src={conv.isGroup ? undefined : otherUser(conv, meId)?.avatarUrl}
             className="h-10 w-10"
           />
           <div className="min-w-0">
@@ -311,6 +339,12 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
           <Info />
         </Button>
       </header>
+
+      <PinnedBar
+        pins={conv.pins}
+        onJump={onJump}
+        onUnpin={(id) => onPin({ id } as Message, true)}
+      />
 
       {searchOpen && (
         <ChatSearch
@@ -385,12 +419,15 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
                     endsCluster={row.endsCluster}
                     fresh={row.fresh}
                     highlighted={highlightId === row.message.id}
+                    pinned={pinnedIds.has(row.message.id)}
+                    avatarUrl={avatars.get(row.message.sender)}
                     nameOf={nameOf}
                     onReply={onReply}
                     onEdit={onEdit}
                     onDelete={onDelete}
                     onReact={onReact}
                     onJump={onJump}
+                    onPin={onPin}
                     onOpenImage={openImage}
                   />
                 ),
@@ -423,8 +460,14 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
         )}
       </div>
 
-      {conv.status === "declined" ||
-      (conv.status === "pending" && (conv.requester !== meId || sentIntro)) ? (
+      {!conv.isGroup && (conv.blockedByMe || otherUser(conv, meId)?.deleted) ? (
+        <BlockedBar
+          other={otherUser(conv, meId)}
+          deleted={!!otherUser(conv, meId)?.deleted}
+        />
+      ) : conv.status === "declined" ||
+        (conv.status === "pending" &&
+          (conv.requester !== meId || sentIntro)) ? (
         <RequestBar conv={conv} meId={meId} />
       ) : (
         <>

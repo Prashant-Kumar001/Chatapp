@@ -12,8 +12,11 @@ import type {
   ConversationStatus,
   Message,
   MessagePage,
+  PinPreview,
+  User,
 } from "@/lib/types";
 import { useAuthStore } from "./auth";
+import { playPing, showDesktopNotification, useNotifyStore } from "./notify";
 
 const PAGE_SIZE = 30;
 const TYPING_TTL_MS = 5000;
@@ -79,6 +82,10 @@ interface ChatState {
   ) => Promise<void>;
   /** Answer a request from someone with whom I have no chat yet (I have a private account). */
   answerRequest: (id: string, action: "accept" | "decline") => Promise<void>;
+  pinMessage: (id: string, messageId: string) => Promise<void>;
+  unpinMessage: (id: string, messageId: string) => Promise<void>;
+  /** Block or unblock the other person in a 1:1 chat (or any user id). */
+  setBlocked: (userId: string, blocked: boolean) => Promise<void>;
   setReplyTo: (m: Message | null) => void;
   setEditing: (m: Message | null) => void;
   startDirect: (userId: string) => Promise<string>;
@@ -115,6 +122,9 @@ interface ChatState {
     status: ConversationStatus;
     requester?: string;
   }) => void;
+  onPins: (p: { id: string; pins: PinPreview[] }) => void;
+  onBlockUpdate: (p: { userId: string; blocked: boolean }) => void;
+  onUserUpdated: (user: User) => void;
 }
 
 const me = () => useAuthStore.getState().user?.id ?? "";
@@ -168,6 +178,37 @@ const refreshQuotes = (items: Message[], source: Message): Message[] =>
         }
       : x,
   );
+
+/**
+ * Tells the person about a message they aren't looking at: an in-app toast while the tab is visible, a desktop
+ * notification while it isn't, plus a chime. Muted chats and requests I already declined stay silent.
+ */
+function announce(conv: Conversation, msg: Message, isActive: boolean) {
+  const myId = me();
+  const notify = useNotifyStore.getState();
+  if (notify.isMuted(conv.id)) return;
+  if (conv.status === "declined" && conv.requester !== myId) return;
+
+  const sender = conv.participants.find((p) => p.id === msg.sender);
+  const name = msg.senderName ?? sender?.displayName ?? "New message";
+  const isRequest = isIncomingRequest(conv, myId);
+  const title = isRequest
+    ? `Message request from ${name}`
+    : conv.isGroup
+      ? conversationTitle(conv, myId)
+      : name;
+  const body =
+    conv.isGroup && !isRequest
+      ? `${name.split(" ")[0]}: ${messageSummary(msg)}`
+      : messageSummary(msg);
+
+  if (notify.sound) playPing();
+  if (document.visibilityState === "visible") {
+    if (!isActive) toast(title, { description: body });
+  } else if (notify.desktop) {
+    showDesktopNotification(title, body, conv.id);
+  }
+}
 
 export const useChatStore = create<ChatState>((set, get) => ({
   ...initial,
@@ -418,6 +459,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
     });
   },
 
+  pinMessage: async (id, messageId) => {
+    await api.post(`/conversations/${id}/messages/${messageId}/pin`);
+  },
+
+  unpinMessage: async (id, messageId) => {
+    await api.delete(`/conversations/${id}/messages/${messageId}/pin`);
+  },
+
+  setBlocked: async (userId, blocked) => {
+    if (blocked) await api.post(`/users/${userId}/block`);
+    else await api.delete(`/users/${userId}/block`);
+    get().onBlockUpdate({ userId, blocked });
+  },
+
   setReplyTo: (replyTo) => set({ replyTo, editing: null }),
   setEditing: (editing) => set({ editing, replyTo: null }),
 
@@ -498,7 +553,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // Someone started a chat with us: fetch it (its unread count already includes this message).
       api
         .get<Conversation>(`/conversations/${msg.conversation}`)
-        .then((c) => get().onConversationNew(c))
+        .then((c) => {
+          get().onConversationNew(c);
+          if (msg.sender !== myId && !msg.system) announce(c, msg, false);
+        })
         .catch(() => undefined);
       return;
     }
@@ -552,14 +610,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (viewing) {
         // The badge was never incremented for this message, so force the server call.
         get().markRead(conv.id, true);
-      } else if (!isActive && document.visibilityState === "visible") {
-        const sender = conv.participants.find((p) => p.id === msg.sender);
-        const name = msg.senderName ?? sender?.displayName ?? "New message";
-        toast(conv.isGroup ? conversationTitle(conv, myId) : name, {
-          description: conv.isGroup
-            ? `${name.split(" ")[0]}: ${messageSummary(msg)}`
-            : messageSummary(msg),
-        });
+        if (
+          useNotifyStore.getState().sound &&
+          !useNotifyStore.getState().isMuted(conv.id)
+        )
+          playPing();
+      } else {
+        announce(conv, msg, s.activeId === conv.id);
       }
     }
   },
@@ -724,21 +781,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
   onConversationStatus: ({ id, status }) => {
     const conv = get().conversations.find((c) => c.id === id);
     if (!conv) return;
-    if (status === "declined" && conv.requester !== me()) {
-      // I declined it: it disappears for me (the sender sees it as "not accepted").
-      set((s) => {
-        const { [id]: _gone, ...threads } = s.threads;
-        return {
-          conversations: s.conversations.filter((c) => c.id !== id),
-          threads,
-        };
-      });
-      return;
-    }
     if (conv.status === status) return; // our own REST response and the socket echo both land here
     set((s) => ({
       conversations: s.conversations.map((c) =>
-        c.id === id ? { ...c, status } : c,
+        c.id === id
+          ? {
+              ...c,
+              status,
+              unreadCount:
+                status === "declined" && c.requester !== me()
+                  ? 0
+                  : c.unreadCount,
+            }
+          : c,
       ),
     }));
     // I just accepted it and I'm looking at it: now the sender may see that it was read.
@@ -749,6 +804,46 @@ export const useChatStore = create<ChatState>((set, get) => ({
         conv.participants.find((p) => p.id !== me())?.displayName ?? "They";
       toast.success(`${who} accepted your request`);
     }
+  },
+
+  // The server sends the whole list of pins whenever it changes, so there is nothing to merge.
+  onPins: ({ id, pins }) =>
+    set((s) => ({
+      conversations: s.conversations.map((c) =>
+        c.id === id ? { ...c, pins } : c,
+      ),
+    })),
+
+  onBlockUpdate: ({ userId, blocked }) =>
+    set((s) => ({
+      conversations: s.conversations.map((c) =>
+        !c.isGroup && c.participants.some((p) => p.id === userId)
+          ? { ...c, blockedByMe: blocked }
+          : c,
+      ),
+    })),
+
+  // Someone changed their name, photo or bio (or deleted their account): refresh every place we hold a copy.
+  onUserUpdated: (user) => {
+    const myId = me();
+    if (user.id === myId) {
+      useAuthStore.getState().setUser(user);
+      return;
+    }
+    set((s) => ({
+      conversations: s.conversations.map((c) =>
+        c.participants.some((p) => p.id === user.id)
+          ? {
+              ...c,
+              participants: c.participants.map((p) =>
+                p.id === user.id
+                  ? { ...p, ...user, avatarUrl: user.avatarUrl, bio: user.bio }
+                  : p,
+              ),
+            }
+          : c,
+      ),
+    }));
   },
 
   onConversationRemoved: ({ id }) => {

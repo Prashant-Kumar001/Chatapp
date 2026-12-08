@@ -5,7 +5,7 @@ import { Conversation } from "../models/Conversation";
 import { User } from "../models/User";
 import type { ConversationMembers } from "../types";
 import { isObjectId } from "../utils/errors";
-import { verifyToken } from "../utils/token";
+import { authenticate } from "../utils/authState";
 import { emitToUsers, setIO, userRoom } from "./io";
 
 /** userId -> number of open sockets (a user may have several tabs). */
@@ -18,14 +18,14 @@ export function initSocket(httpServer: HttpServer) {
   setIO(io);
 
   io.use((socket, next) => {
-    try {
-      const token = socket.handshake.auth?.token;
-      if (typeof token !== "string") throw new Error("missing token");
-      socket.data.userId = verifyToken(token);
-      next();
-    } catch {
-      next(new Error("Unauthorized"));
-    }
+    const token = socket.handshake.auth?.token;
+    if (typeof token !== "string") return next(new Error("Unauthorized"));
+    authenticate(token)
+      .then((userId) => {
+        socket.data.userId = userId;
+        next();
+      })
+      .catch(() => next(new Error("Unauthorized")));
   });
 
   io.on("connection", (socket) => {

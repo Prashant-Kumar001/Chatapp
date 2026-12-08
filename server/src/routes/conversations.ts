@@ -10,8 +10,12 @@ import { removeFile } from "../storage";
 import type { ConversationLean, ConversationMembers } from "../types";
 import {
   INTRO_MAX_CHARS,
+  PINNED_POPULATE,
   USER_FIELDS,
   assertCanAddToGroup,
+  assertDirectChatOpen,
+  blockedIdsOf,
+  emitPins,
   assertMember,
   buildConversationDTO,
   emitConversationPatch,
@@ -92,33 +96,34 @@ router.get(
     const me = req.userId;
     const convs = await Conversation.find({
       participants: me,
-      $and: [
-        // Hide empty 1:1 chats somebody else opened until the first message arrives.
-        {
-          $or: [
-            { isGroup: true },
-            { lastMessage: { $ne: null } },
-            { createdBy: me },
-          ],
-        },
-        // A request you declined disappears for you; the sender still sees it (as "not accepted").
-        { $or: [{ status: { $ne: "declined" } }, { requester: me }] },
+      // Hide empty 1:1 chats somebody else opened until the first message arrives.
+      // Declined requests stay listed (under Requests) so the person who declined can still accept them.
+      $or: [
+        { isGroup: true },
+        { lastMessage: { $ne: null } },
+        { createdBy: me },
       ],
     })
       .sort({ updatedAt: -1 })
       .populate("participants", USER_FIELDS)
+      .populate(PINNED_POPULATE)
       .populate({
         path: "lastMessage",
         populate: { path: "sender", select: "displayName" },
       })
       .lean<ConversationLean[]>();
 
-    const unread = await getUnreadCounts(
-      me,
-      convs.map((c) => c._id),
-    );
+    const [unread, blocked] = await Promise.all([
+      getUnreadCounts(
+        me,
+        convs.map((c) => c._id),
+      ),
+      blockedIdsOf(me),
+    ]);
     res.json(
-      convs.map((c) => toConversationDTO(c, unread.get(c._id.toString()) ?? 0)),
+      convs.map((c) =>
+        toConversationDTO(c, unread.get(c._id.toString()) ?? 0, me, blocked),
+      ),
     );
   }),
 );
@@ -133,10 +138,21 @@ router.post(
       const { userId: other } = directSchema.parse(req.body);
       if (other === me)
         throw new HttpError(400, "You can't start a chat with yourself");
-      const target = await User.findById(other)
-        .select("isPrivate")
-        .lean<{ isPrivate?: boolean }>();
-      if (!target) throw new HttpError(404, "User not found");
+      const [target, mineDoc] = await Promise.all([
+        User.findById(other).select("isPrivate blocked deleted").lean<{
+          isPrivate?: boolean;
+          blocked?: unknown[];
+          deleted?: boolean;
+        }>(),
+        User.findById(me).select("blocked").lean<{ blocked?: unknown[] }>(),
+      ]);
+      if (!target || target.deleted) throw new HttpError(404, "User not found");
+      if (
+        (target.blocked ?? []).some((b) => String(b) === me) ||
+        (mineDoc?.blocked ?? []).some((b) => String(b) === other)
+      ) {
+        throw new HttpError(403, "You can't message this person");
+      }
 
       const directKey = [me, other].sort().join(":");
       let conv = await Conversation.findOne({ directKey });
@@ -158,19 +174,6 @@ router.post(
         }
       }
       if (!conv) throw new HttpError(500, "Could not create the conversation");
-
-      // I declined this person earlier and now I'm the one reaching out: that counts as accepting.
-      if (conv.status === "declined" && conv.requester?.toString() !== me) {
-        await Conversation.updateOne({ _id: conv._id }, { status: "active" });
-        emitConversationStatus(
-          {
-            _id: conv._id,
-            participants: conv.participants,
-            requester: conv.requester ?? undefined,
-          },
-          "active",
-        );
-      }
 
       res.json(await buildConversationDTO(conv.id, me));
       return;
@@ -491,6 +494,7 @@ router.post(
     const conv = await assertMember(param(req.params.id), me);
     const { content, replyTo, attachmentId } = sendSchema.parse(req.body);
 
+    await assertDirectChatOpen(me, conv);
     if (conv.status === "declined")
       throw new HttpError(403, "This request wasn't accepted");
     if (conv.status === "pending") {
@@ -677,6 +681,82 @@ router.post(
   }),
 );
 
+// ---- pinned messages (up to 3 per chat) -----------------------------------------------------------------------
+
+const MAX_PINS = 3;
+
+/** Removes one pin. Pulls the exact stored entry so it also works on databases that only match whole elements. */
+async function unpin(
+  conv: {
+    _id: unknown;
+    pinned?: { message: { toString(): string }; by: unknown; at: Date }[];
+  },
+  messageId: string,
+) {
+  const entry = conv.pinned?.find((p) => p.message.toString() === messageId);
+  if (!entry) return;
+  await Conversation.updateOne({ _id: conv._id }, {
+    $pull: { pinned: { message: entry.message, by: entry.by, at: entry.at } },
+  } as never);
+}
+
+const pinTarget = async (req: {
+  params: Record<string, string | string[] | undefined>;
+  userId: string;
+}) => {
+  const conv = await assertMember(param(req.params.id), req.userId);
+  if (conv.status === "pending" || conv.status === "declined") {
+    throw new HttpError(403, "Pinning unlocks once the request is accepted");
+  }
+  const messageId = param(req.params.messageId);
+  if (!isObjectId(messageId)) throw new HttpError(404, "Message not found");
+  const msg = await Message.findOne({ _id: messageId, conversation: conv._id })
+    .select("deleted system")
+    .lean<{ deleted: boolean; system?: boolean }>();
+  if (!msg) throw new HttpError(404, "Message not found");
+  return { conv, messageId, msg };
+};
+
+router.post(
+  "/:id/messages/:messageId/pin",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const { conv, messageId, msg } = await pinTarget(req);
+    if (msg.deleted || msg.system)
+      throw new HttpError(400, "This message can't be pinned");
+
+    const pinned = conv.pinned ?? [];
+    if (!pinned.some((p) => p.message.toString() === messageId)) {
+      if (pinned.length >= MAX_PINS)
+        throw new HttpError(
+          400,
+          `You can pin up to ${MAX_PINS} messages. Unpin one first.`,
+        );
+      await Conversation.updateOne(
+        { _id: conv._id, "pinned.message": { $ne: messageId } } as never,
+        {
+          $push: { pinned: { message: messageId, by: me, at: new Date() } },
+        } as never,
+      );
+      await postSystemMessage(conv._id, me, "pinned a message", ids(conv));
+    }
+    await emitPins(conv._id.toString(), ids(conv));
+    res.json({ ok: true });
+  }),
+);
+
+router.delete(
+  "/:id/messages/:messageId/pin",
+  asyncHandler(async (req, res) => {
+    const conv = await assertMember(param(req.params.id), req.userId);
+    const messageId = param(req.params.messageId);
+    if (!isObjectId(messageId)) throw new HttpError(404, "Message not found");
+    await unpin(conv, messageId);
+    await emitPins(conv._id.toString(), ids(conv));
+    res.json({ ok: true });
+  }),
+);
+
 // The receiver of a request accepts or declines it.
 for (const action of ["accept", "decline"] as const) {
   router.post(
@@ -764,6 +844,10 @@ router.delete(
       conversationId: conv._id.toString(),
       messageId: msg._id.toString(),
     });
+    if ((conv.pinned ?? []).some((p) => p.message.toString() === messageId)) {
+      await unpin(conv, messageId);
+      await emitPins(conv._id.toString(), ids(conv));
+    }
     res.json({ ok: true });
   }),
 );

@@ -21,6 +21,7 @@ import { connectSocket, disconnectSocket } from "@/lib/socket";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 import { useChatStore } from "@/store/chat";
+import { OPEN_CHAT_EVENT } from "@/store/notify";
 
 /** Layout route: owns the socket + chat state lifecycle, and renders rail, list, chat and details. */
 export function ChatPage() {
@@ -69,6 +70,16 @@ export function ChatPage() {
     if (status === "ready" && activeId && !activeExists)
       navigate("/", { replace: true });
   }, [status, activeId, activeExists, navigate]);
+
+  // Clicking a desktop notification brings the window forward and opens that chat.
+  useEffect(() => {
+    const open = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (typeof id === "string") navigate(`/c/${id}`);
+    };
+    window.addEventListener(OPEN_CHAT_EVENT, open);
+    return () => window.removeEventListener(OPEN_CHAT_EVENT, open);
+  }, [navigate]);
 
   // Messages that arrived while the tab was hidden count as read once the user comes back.
   useEffect(() => {

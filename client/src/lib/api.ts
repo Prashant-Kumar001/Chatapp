@@ -16,20 +16,35 @@ export const setUnauthorizedHandler = (fn: () => void) => {
   onUnauthorized = fn;
 };
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
   const token = getToken();
   let res: Response;
   try {
     res = await fetch(`${SERVER_URL}/api${path}`, {
       method,
       headers: {
-        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(body !== undefined && !isForm
+          ? { "Content-Type": "application/json" }
+          : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body:
+        body === undefined
+          ? undefined
+          : isForm
+            ? (body as FormData)
+            : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, "Can't reach the server. Check your connection and try again.");
+    throw new ApiError(
+      0,
+      "Can't reach the server. Check your connection and try again.",
+    );
   }
 
   let data: unknown = null;
@@ -40,7 +55,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
 
   if (!res.ok) {
-    const message = (data as { message?: string } | null)?.message ?? "Request failed";
+    const message =
+      (data as { message?: string } | null)?.message ?? "Request failed";
     // A 401 on a request that carried a token means the session is no longer valid.
     if (res.status === 401 && token) onUnauthorized?.();
     throw new ApiError(res.status, message);
@@ -50,9 +66,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const api = {
   get: <T>(path: string) => request<T>("GET", path),
-  post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
+  post: <T>(path: string, body?: unknown) =>
+    request<T>("POST", path, body ?? {}),
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
-  delete: <T>(path: string) => request<T>("DELETE", path),
+  delete: <T>(path: string, body?: unknown) => request<T>("DELETE", path, body),
+  /** Multipart upload (the browser sets the boundary header itself). */
+  upload: <T>(path: string, form: FormData) => request<T>("POST", path, form),
 };
 
 export const errorMessage = (err: unknown) =>

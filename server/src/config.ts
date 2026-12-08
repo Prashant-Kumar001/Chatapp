@@ -20,6 +20,19 @@ export const config = {
   // Local-disk driver only (server/uploads by default). Mount a volume on it in production.
   uploadDir: process.env.UPLOAD_DIR ?? path.resolve(__dirname, "../uploads"),
   maxUploadBytes: 10 * 1024 * 1024,
+  maxAvatarBytes: 5 * 1024 * 1024,
+  // Password-reset email. With RESEND_API_KEY set, mail goes out through Resend's HTTPS API (SMTP is blocked on
+  // many free hosts); without it the reset link is printed to the server log, which is enough for development.
+  resendApiKey: process.env.RESEND_API_KEY?.trim() || undefined,
+  mailFrom: process.env.MAIL_FROM?.trim() || "Chatter <onboarding@resend.dev>",
+  // Public URL of the web app, used in emailed links. Defaults to the first allowed client origin.
+  appUrl: (
+    process.env.APP_URL ??
+    process.env.CLIENT_ORIGIN?.split(",")[0] ??
+    "http://localhost:5173"
+  )
+    .trim()
+    .replace(/\/$/, ""),
   clientOrigins: (process.env.CLIENT_ORIGIN ?? "http://localhost:5173")
     .split(",")
     .map((o) => o.trim())

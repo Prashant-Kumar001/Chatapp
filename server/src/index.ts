@@ -42,14 +42,30 @@ async function main() {
     limit: 100,
     standardHeaders: true,
     legacyHeaders: false,
-    message: { message: "Too many attempts, please try again in a few minutes" },
+    message: {
+      message: "Too many attempts, please try again in a few minutes",
+    },
   });
 
+  // Reset links are emailed, so keep strangers from using the endpoint to flood someone's inbox.
+  const resetLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    limit: 8,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: "Too many reset attempts, please try again later" },
+  });
+  app.use("/api/auth/forgot", resetLimiter);
+  app.use("/api/auth/reset", resetLimiter);
   app.use("/api/auth", authLimiter, authRoutes);
   app.use("/api/users", userRoutes);
   app.use(
     "/api/uploads",
-    rateLimit({ windowMs: 60 * 1000, limit: 30, message: { message: "Too many uploads, slow down a little" } }),
+    rateLimit({
+      windowMs: 60 * 1000,
+      limit: 30,
+      message: { message: "Too many uploads, slow down a little" },
+    }),
     uploadRoutes,
   );
   app.use("/api/conversations", conversationRoutes);
@@ -94,7 +110,9 @@ async function main() {
   app.use(errorHandler);
 
   await mongoose.connect(config.mongoUri);
-  console.log(`MongoDB connected (${mongoose.connection.host}/${mongoose.connection.name})`);
+  console.log(
+    `MongoDB connected (${mongoose.connection.host}/${mongoose.connection.name})`,
+  );
 
   const server = http.createServer(app);
   initSocket(server);
@@ -106,8 +124,16 @@ async function main() {
   const ORPHAN_AGE_MS = 24 * 60 * 60 * 1000;
   const sweep = () =>
     purgeOrphanUploads(ORPHAN_AGE_MS)
-      .then((n) => n > 0 && console.log(`[storage] removed ${n} unattached upload(s)`))
-      .catch((err) => console.error("[storage] orphan sweep failed:", err instanceof Error ? err.message : err));
+      .then(
+        (n) =>
+          n > 0 && console.log(`[storage] removed ${n} unattached upload(s)`),
+      )
+      .catch((err) =>
+        console.error(
+          "[storage] orphan sweep failed:",
+          err instanceof Error ? err.message : err,
+        ),
+      );
   setTimeout(sweep, 30_000).unref();
   setInterval(sweep, 60 * 60 * 1000).unref();
 

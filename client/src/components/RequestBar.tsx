@@ -31,6 +31,8 @@ export function RequestBar({
       await answerRequest(conv.id, action);
     } catch (err) {
       toast.error(errorMessage(err));
+    } finally {
+      // The same bar stays on screen after a decline (it turns into "You declined" + Accept), so unlock it.
       setBusy(null);
     }
   };

@@ -1,4 +1,7 @@
 import {
+  Bell,
+  BellOff,
+  Ban,
   Check,
   Crown,
   Download,
@@ -34,6 +37,7 @@ import { formatLastSeen, formatListTime } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 import { useChatStore } from "@/store/chat";
 import { useLightbox } from "@/store/lightbox";
+import { useNotifyStore } from "@/store/notify";
 
 type MediaTab = "image" | "file";
 
@@ -52,6 +56,9 @@ export function InfoPanel({
   const lastSeenMap = useChatStore((s) => s.lastSeen);
   const renameGroup = useChatStore((s) => s.renameGroup);
   const removeMember = useChatStore((s) => s.removeMember);
+  const setBlocked = useChatStore((s) => s.setBlocked);
+  const muted = useNotifyStore((s) => s.muted.includes(conversationId));
+  const toggleMuted = useNotifyStore((s) => s.toggleMuted);
   const openImage = useLightbox((s) => s.open);
 
   const [tab, setTab] = useState<MediaTab>("image");
@@ -61,6 +68,8 @@ export function InfoPanel({
   const [savingName, setSavingName] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [blockOpen, setBlockOpen] = useState(false);
+  const [unblocking, setUnblocking] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<User | null>(null);
 
   const lastId = conv?.lastMessage?.id;
@@ -142,6 +151,7 @@ export function InfoPanel({
             name={title}
             group={conv.isGroup}
             online={other ? online[other.id] : false}
+            src={other?.avatarUrl}
             className="h-20 w-20 text-2xl"
           />
           {renaming ? (
@@ -188,9 +198,40 @@ export function InfoPanel({
             </div>
           )}
           <p className="text-sm text-muted-foreground">{subtitle}</p>
-          {other && (
+          {other && !other.deleted && (
             <p className="text-xs text-muted-foreground">@{other.username}</p>
           )}
+          {other?.bio && (
+            <p className="max-w-full whitespace-pre-wrap break-words rounded-lg bg-secondary/60 px-3 py-2 text-sm">
+              {other.bio}
+            </p>
+          )}
+        </section>
+
+        {/* notifications are per device and per chat */}
+        <section className="border-t px-4 py-3">
+          <button
+            type="button"
+            onClick={() => toggleMuted(conv.id)}
+            aria-pressed={muted}
+            className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-accent/60"
+          >
+            {muted ? (
+              <BellOff className="h-4 w-4 text-muted-foreground" />
+            ) : (
+              <Bell className="h-4 w-4 text-muted-foreground" />
+            )}
+            <span className="flex-1 text-left">Mute notifications</span>
+            <span
+              className={
+                muted
+                  ? "text-xs font-semibold text-primary"
+                  : "text-xs font-medium text-muted-foreground"
+              }
+            >
+              {muted ? "On" : "Off"}
+            </span>
+          </button>
         </section>
 
         {/* members */}
@@ -221,6 +262,7 @@ export function InfoPanel({
                     id={p.id}
                     name={p.displayName}
                     online={online[p.id]}
+                    src={p.avatarUrl}
                     className="h-9 w-9"
                   />
                   <div className="min-w-0 flex-1">
@@ -345,6 +387,40 @@ export function InfoPanel({
           </div>
         </section>
 
+        {other && !other.deleted && (
+          <section className="border-t px-4 py-4">
+            {conv.blockedByMe ? (
+              <Button
+                variant="outline"
+                className="w-full justify-center gap-2"
+                disabled={unblocking}
+                onClick={async () => {
+                  setUnblocking(true);
+                  try {
+                    await setBlocked(other.id, false);
+                    toast.success(`${other.displayName} is unblocked`);
+                  } catch (err) {
+                    toast.error(errorMessage(err));
+                  } finally {
+                    setUnblocking(false);
+                  }
+                }}
+              >
+                {unblocking ? <Loader2 className="animate-spin" /> : <Ban />}{" "}
+                Unblock {other.displayName.split(" ")[0]}
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                className="w-full justify-center gap-2 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                onClick={() => setBlockOpen(true)}
+              >
+                <Ban /> Block {other.displayName.split(" ")[0]}
+              </Button>
+            )}
+          </section>
+        )}
+
         {conv.isGroup && (
           <section className="border-t px-4 py-4">
             <Button
@@ -379,6 +455,23 @@ export function InfoPanel({
         onConfirm={async () => {
           try {
             await removeMember(conv.id, meId);
+          } catch (err) {
+            toast.error(errorMessage(err));
+            throw err;
+          }
+        }}
+      />
+      <ConfirmDialog
+        open={blockOpen}
+        onOpenChange={setBlockOpen}
+        title={`Block ${other?.displayName ?? "this person"}?`}
+        description="They won't be able to message you or find you in search, and you won't be able to message them. They aren't told. You can unblock them any time."
+        confirmLabel="Block"
+        onConfirm={async () => {
+          if (!other) return;
+          try {
+            await setBlocked(other.id, true);
+            toast.success(`${other.displayName} is blocked`);
           } catch (err) {
             toast.error(errorMessage(err));
             throw err;

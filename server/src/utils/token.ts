@@ -1,17 +1,25 @@
 import jwt, { type SignOptions } from "jsonwebtoken";
 import { config } from "../config";
 
-export function signToken(userId: string): string {
-  return jwt.sign({ sub: userId }, config.jwtSecret, {
+/** `tokenVersion` lets us revoke every older token at once (password change/reset, account deletion). */
+export function signToken(userId: string, tokenVersion = 0): string {
+  return jwt.sign({ sub: userId, tv: tokenVersion }, config.jwtSecret, {
     expiresIn: config.jwtExpiresIn as SignOptions["expiresIn"],
   });
 }
 
-/** Returns the user id stored in the token or throws if it is invalid/expired. */
-export function verifyToken(token: string): string {
+/** Returns who the token belongs to (and its version) or throws if it is invalid/expired. */
+export function verifyToken(token: string): {
+  userId: string;
+  tokenVersion: number;
+} {
   const payload = jwt.verify(token, config.jwtSecret);
   if (typeof payload === "string" || typeof payload.sub !== "string") {
     throw new Error("Invalid token payload");
   }
-  return payload.sub;
+  // Tokens issued before versioning existed have no "tv": they count as version 0.
+  return {
+    userId: payload.sub,
+    tokenVersion: typeof payload.tv === "number" ? payload.tv : 0,
+  };
 }

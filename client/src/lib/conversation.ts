@@ -4,9 +4,12 @@ export function otherUser(conv: Conversation, meId: string): User | undefined {
   return conv.participants.find((p) => p.id !== meId);
 }
 
-/** A request someone sent me that I have not answered yet. */
+/** A request someone sent me: still pending, or declined by me (I can still accept it later). */
 export const isIncomingRequest = (c: Conversation, meId: string) =>
-  !c.isGroup && c.status === "pending" && !!c.requester && c.requester !== meId;
+  !c.isGroup &&
+  (c.status === "pending" || c.status === "declined") &&
+  !!c.requester &&
+  c.requester !== meId;
 
 /** Max length of the single intro message allowed before a private account accepts. */
 export const INTRO_MAX_CHARS = 200;

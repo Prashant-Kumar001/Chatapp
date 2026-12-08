@@ -25,3 +25,8 @@ export function emitToUsers(
     if (id !== exceptUserId) server.to(userRoom(id)).emit(event, payload);
   }
 }
+
+/** Disconnects every open socket of a user (after their sessions were revoked). */
+export function disconnectUser(userId: string) {
+  getIO().in(userRoom(userId)).disconnectSockets(true);
+}

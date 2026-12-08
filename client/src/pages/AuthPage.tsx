@@ -1,5 +1,13 @@
-import { Loader2, MessageCircle, Moon, ShieldCheck, Sun, Zap } from "lucide-react";
+import {
+  Loader2,
+  MessageCircle,
+  Moon,
+  ShieldCheck,
+  Sun,
+  Zap,
+} from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,6 +25,7 @@ export function AuthPage() {
   const [mode, setMode] = useState<Mode>("login");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,7 +42,7 @@ export function AuthPage() {
     setError(null);
     try {
       if (mode === "login") await login(username, password);
-      else await register(username, displayName, password);
+      else await register(username, displayName, password, email.trim());
       // On success the route guard swaps this page for the chat.
     } catch (err) {
       setError(errorMessage(err));
@@ -57,7 +66,10 @@ export function AuthPage() {
           </h2>
 
           {/* A static preview of what the app feels like */}
-          <div className="space-y-2 rounded-3xl bg-white/10 p-5 shadow-2xl ring-1 ring-white/20 backdrop-blur" aria-hidden>
+          <div
+            className="space-y-2 rounded-3xl bg-white/10 p-5 shadow-2xl ring-1 ring-white/20 backdrop-blur"
+            aria-hidden
+          >
             <div className="flex items-center gap-2 pb-2">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-400/90 text-xs font-bold text-emerald-950">
                 MK
@@ -75,7 +87,9 @@ export function AuthPage() {
                 Did the new designs go out?
               </p>
               Shipping them now!
-              <span className="absolute -bottom-3 right-3 rounded-full bg-white px-1.5 py-0.5 text-xs shadow">🔥 2</span>
+              <span className="absolute -bottom-3 right-3 rounded-full bg-white px-1.5 py-0.5 text-xs shadow">
+                🔥 2
+              </span>
             </div>
           </div>
 
@@ -91,7 +105,9 @@ export function AuthPage() {
           </ul>
         </div>
 
-        <p className="relative z-10 text-sm text-indigo-200">Built with MongoDB, Express, React, Node and shadcn/ui.</p>
+        <p className="relative z-10 text-sm text-indigo-200">
+          Built with MongoDB, Express, React, Node and shadcn/ui.
+        </p>
         <div className="pointer-events-none absolute -bottom-32 -right-32 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
         <div className="pointer-events-none absolute -left-24 top-1/3 h-72 w-72 rounded-full bg-violet-400/20 blur-3xl" />
       </aside>
@@ -102,7 +118,9 @@ export function AuthPage() {
           size="icon"
           className="absolute right-4 top-4"
           onClick={toggle}
-          aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          aria-label={
+            theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+          }
         >
           {theme === "dark" ? <Sun /> : <Moon />}
         </Button>
@@ -113,7 +131,9 @@ export function AuthPage() {
               {mode === "login" ? "Welcome back" : "Create your account"}
             </h1>
             <p className="text-sm text-muted-foreground">
-              {mode === "login" ? "Sign in to pick up where you left off." : "It takes less than a minute."}
+              {mode === "login"
+                ? "Sign in to pick up where you left off."
+                : "It takes less than a minute."}
             </p>
           </div>
 
@@ -152,24 +172,66 @@ export function AuthPage() {
                 required
               />
               {mode === "register" && (
-                <p className="text-xs text-muted-foreground">3–24 characters: letters, numbers or underscores.</p>
+                <p className="text-xs text-muted-foreground">
+                  3–24 characters: letters, numbers or underscores.
+                </p>
               )}
             </div>
+            {mode === "register" && (
+              <div className="space-y-2">
+                <Label htmlFor="email">
+                  Email{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (optional)
+                  </span>
+                </Label>
+                <Input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Lets you reset your password if you forget it.
+                </p>
+              </div>
+            )}
             <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="password">Password</Label>
+                {mode === "login" && (
+                  <Link
+                    to="/forgot-password"
+                    className="text-xs font-medium text-primary hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                )}
+              </div>
               <Input
                 id="password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                autoComplete={mode === "login" ? "current-password" : "new-password"}
+                autoComplete={
+                  mode === "login" ? "current-password" : "new-password"
+                }
                 required
               />
-              {mode === "register" && <p className="text-xs text-muted-foreground">At least 6 characters.</p>}
+              {mode === "register" && (
+                <p className="text-xs text-muted-foreground">
+                  At least 6 characters.
+                </p>
+              )}
             </div>
 
             {error && (
-              <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <p
+                role="alert"
+                className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              >
                 {error}
               </p>
             )}

@@ -13,9 +13,24 @@ interface AuthState {
     username: string,
     displayName: string,
     password: string,
+    email?: string,
   ) => Promise<void>;
   logout: () => void;
   setPrivate: (isPrivate: boolean) => Promise<void>;
+  /** Replace the signed-in user (profile edits, avatar changes, `user:updated` from the server). */
+  setUser: (user: User) => void;
+  updateProfile: (patch: {
+    displayName?: string;
+    bio?: string;
+    email?: string;
+  }) => Promise<void>;
+  uploadAvatar: (file: File) => Promise<void>;
+  removeAvatar: () => Promise<void>;
+  changePassword: (
+    currentPassword: string,
+    newPassword: string,
+  ) => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => {
@@ -51,12 +66,13 @@ export const useAuthStore = create<AuthState>((set, get) => {
       );
     },
 
-    register: async (username, displayName, password) => {
+    register: async (username, displayName, password, email) => {
       accept(
         await api.post<AuthResponse>("/auth/register", {
           username,
           displayName,
           password,
+          ...(email ? { email } : {}),
         }),
       );
     },
@@ -66,6 +82,44 @@ export const useAuthStore = create<AuthState>((set, get) => {
         isPrivate,
       });
       set({ user });
+    },
+
+    setUser: (user) => set({ user }),
+
+    updateProfile: async (patch) => {
+      const { user } = await api.patch<{ user: User }>("/users/me", patch);
+      set({ user });
+    },
+
+    uploadAvatar: async (file) => {
+      const form = new FormData();
+      form.append("file", file);
+      const { user } = await api.upload<{ user: User }>(
+        "/users/me/avatar",
+        form,
+      );
+      set({ user });
+    },
+
+    removeAvatar: async () => {
+      const { user } = await api.delete<{ user: User }>("/users/me/avatar");
+      set({ user });
+    },
+
+    // Changing the password signs every other session out; this one gets a fresh token.
+    changePassword: async (currentPassword, newPassword) => {
+      accept(
+        await api.patch<AuthResponse>("/users/me/password", {
+          currentPassword,
+          newPassword,
+        }),
+      );
+    },
+
+    deleteAccount: async (password) => {
+      await api.delete("/users/me", { password });
+      clearToken();
+      set({ user: null, token: null, status: "guest" });
     },
 
     logout: () => {

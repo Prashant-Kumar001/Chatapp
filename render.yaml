@@ -20,6 +20,12 @@ services:
       - key: MONGO_URI
         sync: false # paste your MongoDB Atlas connection string in the Render dashboard
       - key: CLIENT_ORIGIN
-        sync: false # your Vercel URL, e.g. https://chatter.vercel.app (no trailing slash)
+        sync: false # your Vercel URL, e.g. https://chatapp-pi-snowy.vercel.app (no trailing slash)
       - key: CLOUDINARY_URL
         sync: false # cloudinary://API_KEY:API_SECRET@CLOUD_NAME, from the Cloudinary dashboard
+      - key: APP_URL
+        sync: false # same as your Vercel URL; used in password-reset emails
+      - key: RESEND_API_KEY
+        sync: false # optional: from resend.com, needed to actually send reset emails
+      - key: MAIL_FROM
+        sync: false # optional, e.g. Chatter <noreply@yourdomain.com>
