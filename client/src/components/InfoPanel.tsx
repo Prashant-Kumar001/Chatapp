@@ -2,6 +2,8 @@ import {
   Bell,
   BellOff,
   Camera,
+  Archive,
+  ArchiveRestore,
   Ban,
   Check,
   Crown,
@@ -11,6 +13,8 @@ import {
   LogOut,
   MoreHorizontal,
   Pencil,
+  Pin,
+  PinOff,
   UserMinus,
   UserPlus,
   X,
@@ -32,6 +36,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, errorMessage } from "@/lib/api";
+import { useChatPrefs } from "@/lib/chatPrefs";
 import { conversationTitle, otherUser } from "@/lib/conversation";
 import { formatBytes } from "@/lib/format";
 import type { Message, User } from "@/lib/types";
@@ -44,9 +49,17 @@ import { useNotifyStore } from "@/store/notify";
 
 type MediaTab = "image" | "file";
 
-export function InfoPanel({ conversationId, onClose }: { conversationId: string; onClose: () => void }) {
+export function InfoPanel({
+  conversationId,
+  onClose,
+}: {
+  conversationId: string;
+  onClose: () => void;
+}) {
   const meId = useAuthStore((s) => s.user?.id ?? "");
-  const conv = useChatStore((s) => s.conversations.find((c) => c.id === conversationId));
+  const conv = useChatStore((s) =>
+    s.conversations.find((c) => c.id === conversationId),
+  );
   const online = useChatStore((s) => s.online);
   const lastSeenMap = useChatStore((s) => s.lastSeen);
   const renameGroup = useChatStore((s) => s.renameGroup);
@@ -58,6 +71,7 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
   const muted = useNotifyStore((s) => s.muted.includes(conversationId));
   const toggleMuted = useNotifyStore((s) => s.toggleMuted);
   const openImage = useLightbox((s) => s.open);
+  const prefs = useChatPrefs(conversationId);
 
   const [tab, setTab] = useState<MediaTab>("image");
   const [media, setMedia] = useState<Message[] | null>(null);
@@ -128,8 +142,10 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
   const pickGroupPhoto = async (file: File | undefined) => {
     if (photoInput.current) photoInput.current.value = "";
     if (!file) return;
-    if (!file.type.startsWith("image/")) return void toast.error("Choose an image (JPG, PNG, WebP or GIF)");
-    if (file.size > 5 * 1024 * 1024) return void toast.error("That photo is over 5 MB");
+    if (!file.type.startsWith("image/"))
+      return void toast.error("Choose an image (JPG, PNG, WebP or GIF)");
+    if (file.size > 5 * 1024 * 1024)
+      return void toast.error("That photo is over 5 MB");
     setPhotoBusy(true);
     try {
       await uploadGroupAvatar(conv.id, file);
@@ -177,13 +193,23 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
     ? `${conv.participants.length} members`
     : other && online[other.id]
       ? "online"
-      : formatLastSeen(other ? (lastSeenMap[other.id] ?? other.lastSeen) : undefined);
+      : formatLastSeen(
+          other ? (lastSeenMap[other.id] ?? other.lastSeen) : undefined,
+        );
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-card">
       <div className="flex items-center justify-between border-b px-4 py-3">
-        <h2 className="text-sm font-semibold">{conv.isGroup ? "Group details" : "Contact details"}</h2>
-        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label="Close details">
+        <h2 className="text-sm font-semibold">
+          {conv.isGroup ? "Group details" : "Contact details"}
+        </h2>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="h-8 w-8"
+          onClick={onClose}
+          aria-label="Close details"
+        >
           <X />
         </Button>
       </div>
@@ -201,11 +227,24 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
           />
           {isAdmin && (
             <div className="flex items-center gap-1">
-              <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" disabled={photoBusy} onClick={() => photoInput.current?.click()}>
-                {photoBusy ? <Loader2 className="animate-spin" /> : <Camera />} {conv.avatarUrl ? "Change photo" : "Add photo"}
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1 px-2 text-xs"
+                disabled={photoBusy}
+                onClick={() => photoInput.current?.click()}
+              >
+                {photoBusy ? <Loader2 className="animate-spin" /> : <Camera />}{" "}
+                {conv.avatarUrl ? "Change photo" : "Add photo"}
               </Button>
               {conv.avatarUrl && (
-                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={photoBusy} onClick={() => void dropGroupPhoto()}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs"
+                  disabled={photoBusy}
+                  onClick={() => void dropGroupPhoto()}
+                >
                   Remove
                 </Button>
               )}
@@ -236,7 +275,13 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
                 aria-label="Group name"
                 className="h-9"
               />
-              <Button type="submit" size="icon" className="h-9 w-9 shrink-0" disabled={savingName} aria-label="Save name">
+              <Button
+                type="submit"
+                size="icon"
+                className="h-9 w-9 shrink-0"
+                disabled={savingName}
+                aria-label="Save name"
+              >
                 {savingName ? <Loader2 className="animate-spin" /> : <Check />}
               </Button>
             </form>
@@ -244,21 +289,29 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
             <div className="flex max-w-full items-center gap-1">
               <h3 className="truncate text-lg font-semibold">{title}</h3>
               {isAdmin && (
-                <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={startRename} aria-label="Rename group">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 shrink-0"
+                  onClick={startRename}
+                  aria-label="Rename group"
+                >
                   <Pencil className="h-3.5 w-3.5" />
                 </Button>
               )}
             </div>
           )}
           <p className="text-sm text-muted-foreground">{subtitle}</p>
-          {other && !other.deleted && <p className="text-xs text-muted-foreground">@{other.username}</p>}
+          {other && !other.deleted && (
+            <p className="text-xs text-muted-foreground">@{other.username}</p>
+          )}
           {other?.status && (
-            <p className="max-w-full rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary [overflow-wrap:anywhere]">
+            <p className="max-w-full break-words rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
               {other.status}
             </p>
           )}
           {other?.bio && (
-            <p className="max-w-full whitespace-pre-wrap rounded-lg bg-secondary/60 px-3 py-2 text-sm [overflow-wrap:anywhere]">
+            <p className="max-w-full whitespace-pre-wrap break-words rounded-lg bg-secondary/60 px-3 py-2 text-sm">
               {other.bio}
             </p>
           )}
@@ -266,10 +319,15 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
 
         {/* group description and posting rules */}
         {conv.isGroup && (
-          <section className="space-y-3 border-t px-4 py-4" aria-label="About this group">
+          <section
+            className="space-y-3 border-t px-4 py-4"
+            aria-label="About this group"
+          >
             <div>
               <div className="mb-1 flex items-center justify-between">
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Description</h4>
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Description
+                </h4>
                 {isAdmin && !editingDesc && (
                   <Button
                     size="icon"
@@ -294,33 +352,57 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
                     rows={3}
                     aria-label="Group description"
                     onChange={(e) => setDescDraft(e.target.value)}
-                    onKeyDown={(e) => e.key === "Escape" && setEditingDesc(false)}
+                    onKeyDown={(e) =>
+                      e.key === "Escape" && setEditingDesc(false)
+                    }
                     placeholder="What is this group about?"
                     className="resize-none"
                   />
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground">{descDraft.length}/200</span>
+                    <span className="text-xs text-muted-foreground">
+                      {descDraft.length}/200
+                    </span>
                     <div className="flex gap-2">
-                      <Button size="sm" variant="ghost" onClick={() => setEditingDesc(false)} disabled={savingDesc}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setEditingDesc(false)}
+                        disabled={savingDesc}
+                      >
                         Cancel
                       </Button>
-                      <Button size="sm" onClick={() => void saveDescription()} disabled={savingDesc}>
-                        {savingDesc && <Loader2 className="animate-spin" />} Save
+                      <Button
+                        size="sm"
+                        onClick={() => void saveDescription()}
+                        disabled={savingDesc}
+                      >
+                        {savingDesc && <Loader2 className="animate-spin" />}{" "}
+                        Save
                       </Button>
                     </div>
                   </div>
                 </div>
               ) : conv.description ? (
-                <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{conv.description}</p>
+                <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
+                  {conv.description}
+                </p>
               ) : (
-                <p className="text-sm text-muted-foreground">{isAdmin ? "Add a description so people know what this group is for." : "No description yet."}</p>
+                <p className="text-sm text-muted-foreground">
+                  {isAdmin
+                    ? "Add a description so people know what this group is for."
+                    : "No description yet."}
+                </p>
               )}
             </div>
 
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-sm font-medium">Only admin can send messages</p>
-                <p className="text-xs text-muted-foreground">Good for announcements. Everyone can still read and react.</p>
+                <p className="text-sm font-medium">
+                  Only admin can send messages
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Good for announcements. Everyone can still read and react.
+                </p>
               </div>
               {isAdmin ? (
                 <Switch
@@ -330,13 +412,53 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
                   aria-label="Only admin can send messages"
                 />
               ) : (
-                <span className={conv.onlyAdminsMessage ? "text-xs font-semibold text-primary" : "text-xs font-medium text-muted-foreground"}>
+                <span
+                  className={
+                    conv.onlyAdminsMessage
+                      ? "text-xs font-semibold text-primary"
+                      : "text-xs font-medium text-muted-foreground"
+                  }
+                >
                   {conv.onlyAdminsMessage ? "On" : "Off"}
                 </span>
               )}
             </div>
           </section>
         )}
+
+        {/* list placement is personal: nobody else sees that I pinned or archived this chat */}
+        <section className="space-y-0.5 border-t px-4 py-3">
+          <button
+            type="button"
+            onClick={prefs.togglePin}
+            aria-pressed={prefs.pinned}
+            className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-accent/60"
+          >
+            {prefs.pinned ? (
+              <PinOff className="h-4 w-4 text-muted-foreground" />
+            ) : (
+              <Pin className="h-4 w-4 text-muted-foreground" />
+            )}
+            <span className="flex-1 text-left">
+              {prefs.pinned ? "Unpin chat" : "Pin chat to top"}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={prefs.toggleArchive}
+            aria-pressed={prefs.archived}
+            className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-accent/60"
+          >
+            {prefs.archived ? (
+              <ArchiveRestore className="h-4 w-4 text-muted-foreground" />
+            ) : (
+              <Archive className="h-4 w-4 text-muted-foreground" />
+            )}
+            <span className="flex-1 text-left">
+              {prefs.archived ? "Unarchive chat" : "Archive chat"}
+            </span>
+          </button>
+        </section>
 
         {/* notifications are per device and per chat */}
         <section className="border-t px-4 py-3">
@@ -346,9 +468,19 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
             aria-pressed={muted}
             className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-accent/60"
           >
-            {muted ? <BellOff className="h-4 w-4 text-muted-foreground" /> : <Bell className="h-4 w-4 text-muted-foreground" />}
+            {muted ? (
+              <BellOff className="h-4 w-4 text-muted-foreground" />
+            ) : (
+              <Bell className="h-4 w-4 text-muted-foreground" />
+            )}
             <span className="flex-1 text-left">Mute notifications</span>
-            <span className={muted ? "text-xs font-semibold text-primary" : "text-xs font-medium text-muted-foreground"}>
+            <span
+              className={
+                muted
+                  ? "text-xs font-semibold text-primary"
+                  : "text-xs font-medium text-muted-foreground"
+              }
+            >
               {muted ? "On" : "Off"}
             </span>
           </button>
@@ -362,21 +494,42 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
                 Members · {conv.participants.length}
               </h4>
               {isAdmin && (
-                <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => setAddOpen(true)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 gap-1 px-2 text-xs"
+                  onClick={() => setAddOpen(true)}
+                >
                   <UserPlus className="h-3.5 w-3.5" /> Add
                 </Button>
               )}
             </div>
             <ul>
               {conv.participants.map((p) => (
-                <li key={p.id} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-accent/50">
-                  <UserAvatar id={p.id} name={p.displayName} online={online[p.id]} src={p.avatarUrl} className="h-9 w-9" />
+                <li
+                  key={p.id}
+                  className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-accent/50"
+                >
+                  <UserAvatar
+                    id={p.id}
+                    name={p.displayName}
+                    online={online[p.id]}
+                    src={p.avatarUrl}
+                    className="h-9 w-9"
+                  />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
                       {p.displayName}
-                      {p.id === meId && <span className="font-normal text-muted-foreground"> (You)</span>}
+                      {p.id === meId && (
+                        <span className="font-normal text-muted-foreground">
+                          {" "}
+                          (You)
+                        </span>
+                      )}
                     </p>
-                    <p className="truncate text-xs text-muted-foreground">@{p.username}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      @{p.username}
+                    </p>
                   </div>
                   {conv.admin === p.id && (
                     <span className="flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
@@ -395,7 +548,10 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem destructive onSelect={() => setRemoveTarget(p)}>
+                        <DropdownMenuItem
+                          destructive
+                          onSelect={() => setRemoveTarget(p)}
+                        >
                           <UserMinus /> Remove from group
                         </DropdownMenuItem>
                       </DropdownMenuContent>
@@ -411,8 +567,12 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
         <section className="border-t px-4 py-4" aria-label="Shared media">
           <Tabs value={tab} onValueChange={(v) => setTab(v as MediaTab)}>
             <TabsList className="grid h-9 w-full grid-cols-2">
-              <TabsTrigger value="image">Photos{media ? ` · ${images.length}` : ""}</TabsTrigger>
-              <TabsTrigger value="file">Files{media ? ` · ${files.length}` : ""}</TabsTrigger>
+              <TabsTrigger value="image">
+                Photos{media ? ` · ${images.length}` : ""}
+              </TabsTrigger>
+              <TabsTrigger value="file">
+                Files{media ? ` · ${files.length}` : ""}
+              </TabsTrigger>
             </TabsList>
           </Tabs>
 
@@ -452,7 +612,9 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
                 {files.map((m) => (
                   <li key={m.id}>
                     <a
-                      href={m.attachment ? downloadUrl(m.attachment) : undefined}
+                      href={
+                        m.attachment ? downloadUrl(m.attachment) : undefined
+                      }
                       download={m.attachment?.name}
                       className="flex items-center gap-3 rounded-lg p-2 transition-colors hover:bg-accent/60"
                     >
@@ -460,9 +622,12 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
                         <FileText className="h-4 w-4" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">{m.attachment?.name}</span>
+                        <span className="block truncate text-sm font-medium">
+                          {m.attachment?.name}
+                        </span>
                         <span className="block text-xs text-muted-foreground">
-                          {formatBytes(m.attachment?.size ?? 0)} · {formatListTime(m.createdAt)}
+                          {formatBytes(m.attachment?.size ?? 0)} ·{" "}
+                          {formatListTime(m.createdAt)}
                         </span>
                       </span>
                       <Download className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -493,7 +658,8 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
                   }
                 }}
               >
-                {unblocking ? <Loader2 className="animate-spin" /> : <Ban />} Unblock {other.displayName.split(" ")[0]}
+                {unblocking ? <Loader2 className="animate-spin" /> : <Ban />}{" "}
+                Unblock {other.displayName.split(" ")[0]}
               </Button>
             ) : (
               <Button
@@ -520,7 +686,13 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
         )}
       </div>
 
-      {conv.isGroup && <AddMembersDialog conversation={conv} open={addOpen} onOpenChange={setAddOpen} />}
+      {conv.isGroup && (
+        <AddMembersDialog
+          conversation={conv}
+          open={addOpen}
+          onOpenChange={setAddOpen}
+        />
+      )}
 
       <ConfirmDialog
         open={leaveOpen}
@@ -579,5 +751,9 @@ export function InfoPanel({ conversationId, onClose }: { conversationId: string;
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-lg bg-secondary/60 px-3 py-6 text-center text-sm text-muted-foreground">{children}</p>;
+  return (
+    <p className="rounded-lg bg-secondary/60 px-3 py-6 text-center text-sm text-muted-foreground">
+      {children}
+    </p>
+  );
 }

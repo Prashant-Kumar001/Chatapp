@@ -71,6 +71,9 @@ export function connectSocket(token: string) {
   s.on("block:update", (p: { userId: string; blocked: boolean }) =>
     chat().onBlockUpdate(p),
   );
+  s.on("stars:update", (p: { messageId: string; starred: boolean }) =>
+    chat().onStarUpdate(p),
+  );
   s.on("user:updated", (u: User) => chat().onUserUpdated(u));
 }
 

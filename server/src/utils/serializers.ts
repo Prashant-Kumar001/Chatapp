@@ -42,6 +42,8 @@ export const toSelfDTO = (u: UserLean) => ({
   lastSeen: u.lastSeen?.toISOString(),
   email: u.email ?? "",
   hideLastSeen: Boolean(u.hideLastSeen),
+  pinnedChats: (u.pinnedChats ?? []).map((id) => id.toString()),
+  archivedChats: (u.archivedChats ?? []).map((id) => id.toString()),
 });
 
 const isNamed = (v: unknown): v is NamedRef =>
@@ -91,6 +93,8 @@ export const toMessageDTO = (m: MessageLean) => ({
   deleted: m.deleted,
   edited: Boolean(m.edited),
   system: Boolean(m.system),
+  forwarded: Boolean(m.forwarded),
+  mentions: m.deleted ? [] : (m.mentions ?? []).map((id) => id.toString()),
   readBy: m.readBy.map((id) => id.toString()),
   reactions: m.deleted ? [] : groupReactions(m.reactions),
   attachment: m.deleted ? null : toAttachmentDTO(m.attachment),
@@ -120,6 +124,7 @@ export const toConversationDTO = (
   unreadCount: number,
   meId: string,
   blockedByMe: ReadonlySet<string> = new Set(),
+  unreadMentions = 0,
 ) => ({
   id: c._id.toString(),
   isGroup: c.isGroup,
@@ -145,6 +150,11 @@ export const toConversationDTO = (
     c.status === "declined" && c.requester?.toString() !== meId
       ? 0
       : unreadCount,
+  // Unread messages that @mention me (groups), so the chat list can show an "@" badge.
+  unreadMentions:
+    c.status === "declined" && c.requester?.toString() !== meId
+      ? 0
+      : unreadMentions,
   createdAt: c.createdAt.toISOString(),
   updatedAt: c.updatedAt.toISOString(),
 });

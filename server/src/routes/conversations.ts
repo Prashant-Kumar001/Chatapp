@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { Types } from "mongoose";
 import multer from "multer";
 import { z } from "zod";
 import { requireAuth } from "../middleware/auth";
@@ -10,7 +11,9 @@ import { emitToUsers } from "../socket/io";
 import { config } from "../config";
 import { removeFile, saveFile } from "../storage";
 import { IMAGE_TYPES } from "./uploads";
-import type { ConversationLean, ConversationMembers } from "../types";
+import { releaseUploads } from "../utils/uploads";
+import { Star } from "../models/Star";
+import type { ConversationLean, ConversationMembers, UserLean } from "../types";
 import {
   INTRO_MAX_CHARS,
   PINNED_POPULATE,
@@ -23,7 +26,9 @@ import {
   buildConversationDTO,
   emitConversationPatch,
   emitConversationStatus,
+  emitSelfUpdated,
   getUnreadCounts,
+  getUnreadMentionCounts,
 } from "../utils/conversations";
 import {
   HttpError,
@@ -38,7 +43,11 @@ import {
   loadMessageDTO,
   postSystemMessage,
 } from "../utils/messages";
-import { toConversationDTO, toMessageDTO } from "../utils/serializers";
+import {
+  toConversationDTO,
+  toMessageDTO,
+  toSelfDTO,
+} from "../utils/serializers";
 
 const router = Router();
 router.use(requireAuth);
@@ -96,6 +105,65 @@ function assertGroupAdmin(conv: ConversationMembers, userId: string) {
     throw new HttpError(403, "Only the group admin can do that");
 }
 
+/* -------------------------------- messages -------------------------------- */
+
+const MENTION_RE = /(?:^|[^a-z0-9_])@([a-z0-9_]{1,30})/gi;
+const MAX_MENTIONS = 20;
+
+/** `@username` tokens that name another member of this group. Everything else stays plain text. */
+async function resolveMentions(
+  conv: ConversationMembers,
+  content: string,
+  senderId: string,
+): Promise<Types.ObjectId[]> {
+  if (!conv.isGroup || !content.includes("@")) return [];
+  const names = new Set(
+    [...content.matchAll(MENTION_RE)].map((m) => m[1]!.toLowerCase()),
+  );
+  if (names.size === 0) return [];
+  const users = await User.find({
+    _id: { $in: ids(conv) },
+    username: { $in: [...names] },
+  } as never)
+    .select("_id")
+    .lean<{ _id: Types.ObjectId }[]>();
+  return users
+    .map((u) => u._id)
+    .filter((id) => id.toString() !== senderId)
+    .slice(0, MAX_MENTIONS);
+}
+
+interface NewMessage {
+  content: string;
+  replyTo?: string | null;
+  attachment?: Record<string, unknown>;
+  forwarded?: boolean;
+  mentions?: Types.ObjectId[];
+}
+
+/** Stores a message, makes it the chat's latest and pushes it to every member. */
+async function postMessage(
+  conv: ConversationMembers,
+  me: string,
+  data: NewMessage,
+) {
+  const created = await Message.create({
+    conversation: conv._id,
+    sender: me,
+    content: data.content,
+    readBy: [me],
+    replyTo: data.replyTo ?? null,
+    forwarded: Boolean(data.forwarded),
+    mentions: data.mentions ?? [],
+    ...(data.attachment ? { attachment: data.attachment } : {}),
+  });
+  await Conversation.updateOne({ _id: conv._id }, { lastMessage: created._id });
+  const dto = await loadMessageDTO(created._id);
+  // Everyone (including the sender's other tabs) gets it in real time.
+  emitToUsers(ids(conv), "message:new", dto);
+  return dto;
+}
+
 /* ------------------------------ conversations ----------------------------- */
 
 router.get(
@@ -121,16 +189,21 @@ router.get(
       })
       .lean<ConversationLean[]>();
 
-    const [unread, blocked] = await Promise.all([
-      getUnreadCounts(
-        me,
-        convs.map((c) => c._id),
-      ),
+    const convIds = convs.map((c) => c._id);
+    const [unread, blocked, mentions] = await Promise.all([
+      getUnreadCounts(me, convIds),
       blockedIdsOf(me),
+      getUnreadMentionCounts(me, convIds),
     ]);
     res.json(
       convs.map((c) =>
-        toConversationDTO(c, unread.get(c._id.toString()) ?? 0, me, blocked),
+        toConversationDTO(
+          c,
+          unread.get(c._id.toString()) ?? 0,
+          me,
+          blocked,
+          mentions.get(c._id.toString()) ?? 0,
+        ),
       ),
     );
   }),
@@ -473,10 +546,9 @@ async function cleanupConversation(conversationId: string) {
   );
   if (uploadIds.length) {
     const docs = await Upload.find({ _id: { $in: uploadIds } }).lean<
-      StoredDoc[]
+      (StoredDoc & { _id: unknown })[]
     >();
-    await Promise.all(docs.map((d) => removeFile(d)));
-    await Upload.deleteMany({ _id: { $in: uploadIds } });
+    await releaseUploads(docs);
   }
   const photo = await Conversation.findById(conversationId)
     .select("avatarRef")
@@ -688,22 +760,12 @@ router.post(
       };
     }
 
-    const created = await Message.create({
-      conversation: conv._id,
-      sender: me,
+    const dto = await postMessage(conv, me, {
       content,
-      readBy: [me],
-      replyTo: replyTo ?? null,
-      ...(attachment ? { attachment } : {}),
+      replyTo,
+      attachment,
+      mentions: await resolveMentions(conv, content, me),
     });
-    await Conversation.updateOne(
-      { _id: conv._id },
-      { lastMessage: created._id },
-    );
-
-    const dto = await loadMessageDTO(created._id);
-    // Everyone (including the sender's other tabs) gets it in real time.
-    emitToUsers(ids(conv), "message:new", dto);
     res.status(201).json(dto);
   }),
 );
@@ -731,6 +793,7 @@ router.patch(
 
     if (content !== msg.content) {
       msg.content = content;
+      msg.set("mentions", await resolveMentions(conv, content, me));
       msg.edited = true;
       await msg.save();
       emitToUsers(ids(conv), "message:updated", await loadMessageDTO(msg._id));
@@ -963,11 +1026,14 @@ router.delete(
       await msg.save();
       if (upload) {
         // Best effort: the message is already gone for everyone.
-        const doc = await Upload.findByIdAndDelete(upload).lean<StoredDoc>();
-        if (doc) await removeFile(doc);
+        const doc = await Upload.findById(upload).lean<
+          StoredDoc & { _id: unknown }
+        >();
+        if (doc) await releaseUploads([doc]);
       }
     }
 
+    await Star.deleteMany({ message: msg._id });
     emitToUsers(ids(conv), "message:deleted", {
       conversationId: conv._id.toString(),
       messageId: msg._id.toString(),
@@ -978,6 +1044,219 @@ router.delete(
     }
     res.json({ ok: true });
   }),
+);
+
+/* ------------------------- forward / star / chat prefs ------------------------ */
+
+const forwardSchema = z.object({
+  conversationIds: z
+    .array(objectId)
+    .min(1, "Pick a chat")
+    .max(5, "You can forward to up to 5 chats"),
+});
+
+// Forward one message to up to 5 other chats you're in. Each target succeeds or fails on its own.
+router.post(
+  "/:id/messages/:messageId/forward",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const source = await assertMember(param(req.params.id), me);
+    const messageId = param(req.params.messageId);
+    if (!isObjectId(messageId)) throw new HttpError(404, "Message not found");
+    const msg = await Message.findOne({
+      _id: messageId,
+      conversation: source._id,
+    });
+    if (!msg || msg.deleted) throw new HttpError(404, "Message not found");
+    if (msg.system) throw new HttpError(400, "This message can't be forwarded");
+    const { conversationIds } = forwardSchema.parse(req.body);
+
+    const results: { conversationId: string; ok: boolean; error?: string }[] =
+      [];
+    for (const targetId of new Set(conversationIds)) {
+      try {
+        const target = await assertMember(targetId, me);
+        await assertDirectChatOpen(me, target);
+        if (
+          target.isGroup &&
+          target.onlyAdminsMessage &&
+          target.admin?.toString() !== me
+        ) {
+          throw new HttpError(
+            403,
+            "Only the group admin can send messages in this group",
+          );
+        }
+        if (target.status === "pending" || target.status === "declined") {
+          throw new HttpError(403, "You can't forward into a chat request");
+        }
+
+        // The copy gets its own Upload row (same stored file), so deleting either message keeps the other working.
+        let attachment: Record<string, unknown> | undefined;
+        if (msg.attachment) {
+          const up = await Upload.findById(msg.attachment.upload).lean<{
+            storage?: "local" | "cloudinary";
+            filename: string;
+            url: string;
+            resourceType?: "image" | "raw";
+            name: string;
+            size: number;
+            mime: string;
+            kind: "image" | "file";
+          }>();
+          if (!up) throw new HttpError(410, "The file is no longer available");
+          const copy = await Upload.create({
+            owner: me,
+            storage: up.storage,
+            filename: up.filename,
+            url: up.url,
+            resourceType: up.resourceType,
+            name: up.name,
+            size: up.size,
+            mime: up.mime,
+            kind: up.kind,
+          });
+          attachment = {
+            upload: copy._id,
+            url: up.url,
+            name: up.name,
+            size: up.size,
+            mime: up.mime,
+            kind: up.kind,
+          };
+        }
+        await postMessage(target, me, {
+          content: msg.content,
+          attachment,
+          forwarded: true,
+        });
+        results.push({ conversationId: targetId, ok: true });
+      } catch (err) {
+        results.push({
+          conversationId: targetId,
+          ok: false,
+          error:
+            err instanceof HttpError
+              ? err.message
+              : "Couldn't forward to this chat",
+        });
+      }
+    }
+    res.json({ results });
+  }),
+);
+
+/** Star / unstar: a private bookmark. Other tabs are told through `stars:update`. */
+async function setStar(
+  req: {
+    userId: string;
+    params: Record<string, string | string[] | undefined>;
+  },
+  starred: boolean,
+) {
+  const me = req.userId;
+  const conv = await assertMember(param(req.params.id), me);
+  const messageId = param(req.params.messageId);
+  if (!isObjectId(messageId)) throw new HttpError(404, "Message not found");
+  const msg = await Message.findOne({ _id: messageId, conversation: conv._id })
+    .select("deleted system")
+    .lean<{ deleted: boolean; system?: boolean }>();
+  if (!msg) throw new HttpError(404, "Message not found");
+  if (starred) {
+    if (msg.deleted || msg.system)
+      throw new HttpError(400, "This message can't be starred");
+    await Star.updateOne(
+      { user: me, message: messageId } as never,
+      { $setOnInsert: { conversation: conv._id } },
+      { upsert: true },
+    );
+  } else {
+    await Star.deleteOne({ user: me, message: messageId } as never);
+  }
+  emitToUsers([me], "stars:update", {
+    messageId,
+    conversationId: conv._id.toString(),
+    starred,
+  });
+}
+
+router.post(
+  "/:id/messages/:messageId/star",
+  asyncHandler(async (req, res) => {
+    await setStar(req, true);
+    res.json({ ok: true, starred: true });
+  }),
+);
+
+router.delete(
+  "/:id/messages/:messageId/star",
+  asyncHandler(async (req, res) => {
+    await setStar(req, false);
+    res.json({ ok: true, starred: false });
+  }),
+);
+
+const MAX_PINNED_CHATS = 3;
+
+async function updateChatPrefs(
+  req: {
+    userId: string;
+    params: Record<string, string | string[] | undefined>;
+  },
+  change: "pin" | "unpin" | "archive" | "unarchive",
+) {
+  const me = req.userId;
+  const conv = await assertMember(param(req.params.id), me);
+  const cid = conv._id;
+  if (change === "pin") {
+    const mine = await User.findById(me)
+      .select("pinnedChats")
+      .lean<{ pinnedChats?: Types.ObjectId[] }>();
+    const pinned = mine?.pinnedChats ?? [];
+    if (
+      !pinned.some((p) => p.equals(cid)) &&
+      pinned.length >= MAX_PINNED_CHATS
+    ) {
+      throw new HttpError(400, `You can pin up to ${MAX_PINNED_CHATS} chats`);
+    }
+    await User.updateOne({ _id: me }, { $addToSet: { pinnedChats: cid } });
+    await User.updateOne({ _id: me }, { $pull: { archivedChats: cid } });
+  } else if (change === "unpin") {
+    await User.updateOne({ _id: me }, { $pull: { pinnedChats: cid } });
+  } else if (change === "archive") {
+    await User.updateOne({ _id: me }, { $addToSet: { archivedChats: cid } });
+    await User.updateOne({ _id: me }, { $pull: { pinnedChats: cid } });
+  } else {
+    await User.updateOne({ _id: me }, { $pull: { archivedChats: cid } });
+  }
+  await emitSelfUpdated(me);
+  const user = await User.findById(me).lean<UserLean>();
+  return { user: user ? toSelfDTO(user) : null };
+}
+
+router.post(
+  "/:id/chat-pin",
+  asyncHandler(
+    async (req, res) => void res.json(await updateChatPrefs(req, "pin")),
+  ),
+);
+router.delete(
+  "/:id/chat-pin",
+  asyncHandler(
+    async (req, res) => void res.json(await updateChatPrefs(req, "unpin")),
+  ),
+);
+router.post(
+  "/:id/archive",
+  asyncHandler(
+    async (req, res) => void res.json(await updateChatPrefs(req, "archive")),
+  ),
+);
+router.delete(
+  "/:id/archive",
+  asyncHandler(
+    async (req, res) => void res.json(await updateChatPrefs(req, "unarchive")),
+  ),
 );
 
 export default router;

@@ -4,15 +4,17 @@ import {
   CheckCheck,
   Copy,
   Download,
+  Forward,
   MoreHorizontal,
   Pencil,
   Pin,
   PinOff,
   Reply,
   SmilePlus,
+  Star,
   Trash2,
 } from "lucide-react";
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import { toast } from "sonner";
 import { ReactionPopover } from "@/components/ReactionPopover";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -46,20 +48,77 @@ interface Props {
   pinned: boolean;
   /** Sender's profile photo, for the avatar next to group messages. */
   avatarUrl?: string;
+  /** I starred this message (private bookmark). */
+  starred: boolean;
   nameOf: (userId: string) => string;
+  /** Username of a group member, to recognise `@username` tokens that were real mentions. */
+  usernameOf: (userId: string) => string | undefined;
   onReply: (m: Message) => void;
   onEdit: (m: Message) => void;
   onDelete: (m: Message) => void;
   onReact: (m: Message, emoji: string) => void;
   onJump: (messageId: string) => void;
   onPin: (m: Message, pinned: boolean) => void;
+  onStar: (m: Message, starred: boolean) => void;
+  onForward: (m: Message) => void;
   onOpenImage: (a: Attachment) => void;
 }
 
 const URL_RE = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g;
+const MENTION_SPLIT = /((?<![a-zA-Z0-9_])@[a-zA-Z0-9_]{1,30})/g;
 
-/** Plain text with http(s) links made clickable. Nothing is ever injected as HTML. */
-function Linkified({ text, mine }: { text: string; mine: boolean }) {
+/** `@username` that really mentioned someone in this message is highlighted; any other @text stays plain. */
+function WithMentions({
+  text,
+  mentions,
+  meId,
+  mine,
+}: {
+  text: string;
+  mentions: Map<string, string>;
+  meId: string;
+  mine: boolean;
+}) {
+  if (mentions.size === 0 || !text.includes("@")) return <>{text}</>;
+  return (
+    <>
+      {text.split(MENTION_SPLIT).map((part, i) => {
+        const target =
+          i % 2 === 1 ? mentions.get(part.slice(1).toLowerCase()) : undefined;
+        if (!target) return part;
+        return (
+          <span
+            key={i}
+            data-mention={target === meId ? "me" : "other"}
+            className={cn(
+              "rounded px-0.5 font-semibold",
+              mine
+                ? "bg-white/20 text-white"
+                : target === meId
+                  ? "bg-primary/15 text-primary"
+                  : "text-primary",
+            )}
+          >
+            {part}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+/** Plain text with http(s) links made clickable and @mentions highlighted. Nothing is ever injected as HTML. */
+function Linkified({
+  text,
+  mine,
+  mentions,
+  meId,
+}: {
+  text: string;
+  mine: boolean;
+  mentions: Map<string, string>;
+  meId: string;
+}) {
   const parts = text.split(URL_RE);
   return (
     <>
@@ -70,12 +129,21 @@ function Linkified({ text, mine }: { text: string; mine: boolean }) {
             href={part}
             target="_blank"
             rel="noopener noreferrer"
-            className={cn("break-all underline underline-offset-2", mine ? "text-white" : "text-primary")}
+            className={cn(
+              "break-all underline underline-offset-2",
+              mine ? "text-white" : "text-primary",
+            )}
           >
             {part}
           </a>
         ) : (
-          part
+          <WithMentions
+            key={i}
+            text={part}
+            mentions={mentions}
+            meId={meId}
+            mine={mine}
+          />
         ),
       )}
     </>
@@ -126,8 +194,12 @@ function AttachmentView({
         {fileExtension(attachment.name)}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block max-w-48 truncate text-sm font-medium">{attachment.name}</span>
-        <span className="block text-xs opacity-75">{formatBytes(attachment.size)}</span>
+        <span className="block max-w-48 truncate text-sm font-medium">
+          {attachment.name}
+        </span>
+        <span className="block text-xs opacity-75">
+          {formatBytes(attachment.size)}
+        </span>
       </span>
       <Download className="h-4 w-4 shrink-0 opacity-75" />
     </a>
@@ -148,7 +220,8 @@ function QuotedReply({
   const who = reply.sender === meId ? "You" : (reply.senderName ?? "Someone");
   const text = reply.deleted
     ? "Message deleted"
-    : reply.content || (reply.attachmentKind === "image" ? "📷 Photo" : "📎 Attachment");
+    : reply.content ||
+      (reply.attachmentKind === "image" ? "📷 Photo" : "📎 Attachment");
   return (
     <button
       type="button"
@@ -156,12 +229,23 @@ function QuotedReply({
       onClick={() => onJump(reply.id)}
       className={cn(
         "mb-1.5 block w-full min-w-40 rounded-lg border-l-4 px-2.5 py-1.5 text-left transition-colors",
-        mine ? "border-white/70 bg-white/15 hover:bg-white/25" : "border-primary bg-primary/5 hover:bg-primary/10",
+        mine
+          ? "border-white/70 bg-white/15 hover:bg-white/25"
+          : "border-primary bg-primary/5 hover:bg-primary/10",
         reply.deleted && "cursor-default italic opacity-70",
       )}
     >
-      <span className={cn("block truncate text-xs font-semibold", mine ? "text-white" : "text-primary")}>{who}</span>
-      <span className="line-clamp-2 text-xs opacity-85 [overflow-wrap:anywhere]">{text}</span>
+      <span
+        className={cn(
+          "block truncate text-xs font-semibold",
+          mine ? "text-white" : "text-primary",
+        )}
+      >
+        {who}
+      </span>
+      <span className="line-clamp-2 break-words text-xs opacity-85">
+        {text}
+      </span>
     </button>
   );
 }
@@ -178,20 +262,36 @@ function MessageBubbleImpl({
   highlighted,
   pinned,
   avatarUrl,
+  starred,
   nameOf,
+  usernameOf,
   onReply,
   onEdit,
   onDelete,
   onReact,
   onJump,
   onPin,
+  onStar,
+  onForward,
   onOpenImage,
 }: Props) {
+  // lower-cased username -> user id, for the people this message really mentioned
+  const mentionMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const id of message.mentions ?? []) {
+      const u = usernameOf(id);
+      if (u) m.set(u.toLowerCase(), id);
+    }
+    return m;
+  }, [message.mentions, usernameOf]);
+
   if (message.system) {
     return (
       <div id={`msg-${message.id}`} className="my-3 flex justify-center">
         <span className="max-w-[90%] rounded-full bg-background/80 px-3 py-1 text-center text-xs text-muted-foreground shadow-sm ring-1 ring-border">
-          <span className="font-medium text-foreground/80">{mine ? "You" : (message.senderName ?? "Someone")}</span>{" "}
+          <span className="font-medium text-foreground/80">
+            {mine ? "You" : (message.senderName ?? "Someone")}
+          </span>{" "}
           {message.content}
         </span>
       </div>
@@ -223,13 +323,27 @@ function MessageBubbleImpl({
     >
       {isGroup && !mine && (
         <div className="w-7 shrink-0">
-          {endsCluster && <UserAvatar id={message.sender} name={nameOf(message.sender)} src={avatarUrl} className="h-7 w-7 text-[10px]" />}
+          {endsCluster && (
+            <UserAvatar
+              id={message.sender}
+              name={nameOf(message.sender)}
+              src={avatarUrl}
+              className="h-7 w-7 text-[10px]"
+            />
+          )}
         </div>
       )}
 
-      <div className={cn("flex max-w-[78%] flex-col sm:max-w-[68%]", mine ? "items-end" : "items-start")}>
+      <div
+        className={cn(
+          "flex max-w-[78%] flex-col sm:max-w-[68%]",
+          mine ? "items-end" : "items-start",
+        )}
+      >
         {showName && (
-          <span className="mb-0.5 px-1 text-xs font-medium text-muted-foreground">{nameOf(message.sender)}</span>
+          <span className="mb-0.5 px-1 text-xs font-medium text-muted-foreground">
+            {nameOf(message.sender)}
+          </span>
         )}
 
         <div
@@ -237,9 +351,14 @@ function MessageBubbleImpl({
             "rounded-2xl text-sm shadow-sm",
             hasImage ? "p-1.5" : "px-3 py-2",
             mine ? "bubble-mine" : "border bg-card text-card-foreground",
-            mine ? (!startsCluster && "rounded-tr-md") : !startsCluster && "rounded-tl-md",
-            mine ? (!endsCluster && "rounded-br-md") : !endsCluster && "rounded-bl-md",
-            message.deleted && "border bg-transparent italic text-muted-foreground shadow-none",
+            mine
+              ? !startsCluster && "rounded-tr-md"
+              : !startsCluster && "rounded-tl-md",
+            mine
+              ? !endsCluster && "rounded-br-md"
+              : !endsCluster && "rounded-bl-md",
+            message.deleted &&
+              "border bg-transparent italic text-muted-foreground shadow-none",
             message.deleted && mine && "bg-none text-muted-foreground",
             highlighted && "message-flash",
           )}
@@ -251,9 +370,30 @@ function MessageBubbleImpl({
             </span>
           ) : (
             <>
-              {message.replyTo && <QuotedReply reply={message.replyTo} mine={mine} meId={meId} onJump={onJump} />}
+              {message.forwarded && (
+                <span
+                  className={cn(
+                    "mb-1 flex items-center gap-1 text-xs italic",
+                    mine ? "text-white/80" : "text-muted-foreground",
+                  )}
+                >
+                  <Forward className="h-3 w-3" /> Forwarded
+                </span>
+              )}
+              {message.replyTo && (
+                <QuotedReply
+                  reply={message.replyTo}
+                  mine={mine}
+                  meId={meId}
+                  onJump={onJump}
+                />
+              )}
               {message.attachment && (
-                <AttachmentView attachment={message.attachment} mine={mine} onOpenImage={onOpenImage} />
+                <AttachmentView
+                  attachment={message.attachment}
+                  mine={mine}
+                  onOpenImage={onOpenImage}
+                />
               )}
               {message.content && (
                 <p
@@ -263,7 +403,12 @@ function MessageBubbleImpl({
                     hasImage && "px-1.5",
                   )}
                 >
-                  <Linkified text={message.content} mine={mine} />
+                  <Linkified
+                    text={message.content}
+                    mine={mine}
+                    mentions={mentionMap}
+                    meId={meId}
+                  />
                 </p>
               )}
             </>
@@ -273,9 +418,14 @@ function MessageBubbleImpl({
             className={cn(
               "mt-1 flex items-center justify-end gap-1 text-[11px] leading-none",
               hasImage && "px-1.5 pb-0.5",
-              mine && !message.deleted ? "text-white/80" : "text-muted-foreground",
+              mine && !message.deleted
+                ? "text-white/80"
+                : "text-muted-foreground",
             )}
           >
+            {starred && (
+              <Star className="h-3 w-3 fill-current" aria-label="Starred" />
+            )}
             {pinned && <Pin className="h-3 w-3" aria-label="Pinned" />}
             {message.edited && !message.deleted && <span>edited</span>}
             {formatTime(message.createdAt)}
@@ -290,7 +440,12 @@ function MessageBubbleImpl({
         </div>
 
         {message.reactions.length > 0 && (
-          <div className={cn("relative z-10 -mt-1.5 flex flex-wrap gap-1 px-1", mine && "justify-end")}>
+          <div
+            className={cn(
+              "relative z-10 -mt-1.5 flex flex-wrap gap-1 px-1",
+              mine && "justify-end",
+            )}
+          >
             {message.reactions.map((r) => {
               const reacted = r.users.includes(meId);
               return (
@@ -299,11 +454,14 @@ function MessageBubbleImpl({
                   type="button"
                   aria-pressed={reacted}
                   aria-label={`${r.emoji} ${r.users.length}`}
-                  title={r.users.map((u) => (u === meId ? "You" : nameOf(u))).join(", ")}
+                  title={r.users
+                    .map((u) => (u === meId ? "You" : nameOf(u)))
+                    .join(", ")}
                   onClick={() => onReact(message, r.emoji)}
                   className={cn(
                     "flex items-center gap-1 rounded-full border bg-card px-1.5 py-0.5 text-xs shadow-sm transition-colors hover:bg-accent",
-                    reacted && "border-primary/60 bg-accent text-accent-foreground",
+                    reacted &&
+                      "border-primary/60 bg-accent text-accent-foreground",
                   )}
                 >
                   <span className="text-sm leading-none">{r.emoji}</span>
@@ -347,16 +505,26 @@ function MessageBubbleImpl({
                 <MoreHorizontal className="h-4 w-4" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align={mine ? "end" : "start"} className="w-44">
+            <DropdownMenuContent
+              align={mine ? "end" : "start"}
+              className="w-44"
+            >
               {/* Touch devices hide the toolbar buttons above, so the menu carries them. */}
               <div className="hidden justify-between px-1 pb-1 [@media(hover:none)]:flex">
                 {QUICK_REACTIONS.map((e) => (
-                  <DropdownMenuItem key={e} onSelect={() => onReact(message, e)} className="px-1.5 text-lg">
+                  <DropdownMenuItem
+                    key={e}
+                    onSelect={() => onReact(message, e)}
+                    className="px-1.5 text-lg"
+                  >
                     {e}
                   </DropdownMenuItem>
                 ))}
               </div>
-              <DropdownMenuItem onSelect={() => onReply(message)} className="[@media(hover:hover)]:hidden">
+              <DropdownMenuItem
+                onSelect={() => onReply(message)}
+                className="[@media(hover:hover)]:hidden"
+              >
                 <Reply /> Reply
               </DropdownMenuItem>
               {message.content && (
@@ -364,6 +532,13 @@ function MessageBubbleImpl({
                   <Copy /> Copy text
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onSelect={() => onForward(message)}>
+                <Forward /> Forward
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onStar(message, starred)}>
+                <Star className={starred ? "fill-current" : undefined} />{" "}
+                {starred ? "Unstar" : "Star"}
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onPin(message, pinned)}>
                 {pinned ? <PinOff /> : <Pin />} {pinned ? "Unpin" : "Pin"}
               </DropdownMenuItem>
@@ -373,7 +548,10 @@ function MessageBubbleImpl({
                     <Pencil /> Edit
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem destructive onSelect={() => onDelete(message)}>
+                  <DropdownMenuItem
+                    destructive
+                    onSelect={() => onDelete(message)}
+                  >
                     <Trash2 /> Delete
                   </DropdownMenuItem>
                 </>

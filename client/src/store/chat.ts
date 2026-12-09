@@ -10,9 +10,11 @@ import type {
   Conversation,
   ConversationPatch,
   ConversationStatus,
+  ForwardResult,
   Message,
   MessagePage,
   PinPreview,
+  StarItem,
   User,
 } from "@/lib/types";
 import { useAuthStore } from "./auth";
@@ -58,6 +60,8 @@ interface ChatState {
   replyTo: Message | null;
   editing: Message | null;
   focus: FocusTarget | null;
+  /** Ids of messages I starred (the list itself is fetched when the Starred dialog opens). */
+  starred: Record<string, true>;
 
   loadConversations: () => Promise<void>;
   setActive: (id: string | null) => void;
@@ -86,6 +90,24 @@ interface ChatState {
   unpinMessage: (id: string, messageId: string) => Promise<void>;
   /** Block or unblock the other person in a 1:1 chat (or any user id). */
   setBlocked: (userId: string, blocked: boolean) => Promise<void>;
+  /** Copy a message into up to 5 other chats. Each target succeeds or fails on its own. */
+  forwardMessage: (
+    id: string,
+    messageId: string,
+    conversationIds: string[],
+  ) => Promise<ForwardResult[]>;
+  toggleStar: (
+    id: string,
+    messageId: string,
+    starred: boolean,
+  ) => Promise<void>;
+  loadStars: () => Promise<void>;
+  fetchStarred: () => Promise<StarItem[]>;
+  /** Pin/unpin/archive/unarchive a chat for me only. */
+  setChatPref: (
+    id: string,
+    change: "pin" | "unpin" | "archive" | "unarchive",
+  ) => Promise<void>;
   setReplyTo: (m: Message | null) => void;
   setEditing: (m: Message | null) => void;
   startDirect: (userId: string) => Promise<string>;
@@ -132,6 +154,7 @@ interface ChatState {
   onPins: (p: { id: string; pins: PinPreview[] }) => void;
   onBlockUpdate: (p: { userId: string; blocked: boolean }) => void;
   onUserUpdated: (user: User) => void;
+  onStarUpdate: (p: { messageId: string; starred: boolean }) => void;
 }
 
 const me = () => useAuthStore.getState().user?.id ?? "";
@@ -158,6 +181,7 @@ const initial = {
   replyTo: null as Message | null,
   editing: null as Message | null,
   focus: null as FocusTarget | null,
+  starred: {} as Record<string, true>,
 };
 
 const emptyThread: Thread = {
@@ -204,9 +228,10 @@ function announce(conv: Conversation, msg: Message, isActive: boolean) {
     : conv.isGroup
       ? conversationTitle(conv, myId)
       : name;
+  const mentionsMe = !!msg.mentions?.includes(myId);
   const body =
     conv.isGroup && !isRequest
-      ? `${name.split(" ")[0]}: ${messageSummary(msg)}`
+      ? `${name.split(" ")[0]}${mentionsMe ? " mentioned you" : ""}: ${messageSummary(msg)}`
       : messageSummary(msg);
 
   if (notify.sound) playPing();
@@ -229,6 +254,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         conversations: conversations.sort(byRecent),
         conversationsStatus: "ready",
       });
+      void get().loadStars();
       const { activeId } = get();
       if (activeId) get().markRead(activeId);
     } catch (err) {
@@ -239,7 +265,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   setActive: (id) => {
-    set({ activeId: id, replyTo: null, editing: null, focus: null });
+    // A jump started from another chat (Starred messages) has already set its target: keep it.
+    set((s) => ({
+      activeId: id,
+      replyTo: null,
+      editing: null,
+      focus: s.focus && s.focus.conversationId === id ? s.focus : null,
+    }));
     if (!id) return;
     get()
       .loadThread(id)
@@ -410,7 +442,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (conv.unreadCount !== 0) {
       set((s) => ({
         conversations: s.conversations.map((c) =>
-          c.id === id ? { ...c, unreadCount: 0 } : c,
+          c.id === id ? { ...c, unreadCount: 0, unreadMentions: 0 } : c,
         ),
       }));
     }
@@ -419,7 +451,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
       set((s) => ({
         conversations: s.conversations.map((c) =>
           c.id === id && c.unreadCount === 0
-            ? { ...c, unreadCount: conv.unreadCount }
+            ? {
+                ...c,
+                unreadCount: conv.unreadCount,
+                unreadMentions: conv.unreadMentions,
+              }
             : c,
         ),
       }));
@@ -478,6 +514,59 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (blocked) await api.post(`/users/${userId}/block`);
     else await api.delete(`/users/${userId}/block`);
     get().onBlockUpdate({ userId, blocked });
+  },
+
+  forwardMessage: async (id, messageId, conversationIds) => {
+    const { results } = await api.post<{ results: ForwardResult[] }>(
+      `/conversations/${id}/messages/${messageId}/forward`,
+      { conversationIds },
+    );
+    return results;
+  },
+
+  toggleStar: async (id, messageId, starred) => {
+    // Optimistic: the star flips at once, and rolls back if the server says no.
+    get().onStarUpdate({ messageId, starred });
+    try {
+      if (starred)
+        await api.post(`/conversations/${id}/messages/${messageId}/star`);
+      else await api.delete(`/conversations/${id}/messages/${messageId}/star`);
+    } catch (err) {
+      get().onStarUpdate({ messageId, starred: !starred });
+      throw err;
+    }
+  },
+
+  loadStars: async () => {
+    try {
+      const { items } = await api.get<{ items: StarItem[] }>("/stars");
+      set({
+        starred: Object.fromEntries(
+          items.map((i) => [i.messageId, true as const]),
+        ),
+      });
+    } catch {
+      /* stars are a convenience; the dialog will retry */
+    }
+  },
+
+  fetchStarred: async () => {
+    const { items } = await api.get<{ items: StarItem[] }>("/stars");
+    set({
+      starred: Object.fromEntries(
+        items.map((i) => [i.messageId, true as const]),
+      ),
+    });
+    return items;
+  },
+
+  setChatPref: async (id, change) => {
+    const path =
+      change === "pin" || change === "unpin" ? "chat-pin" : "archive";
+    const call =
+      change === "pin" || change === "archive" ? api.post : api.delete;
+    const { user } = await call<{ user: User }>(`/conversations/${id}/${path}`);
+    useAuthStore.getState().setUser(user);
   },
 
   setReplyTo: (replyTo) => set({ replyTo, editing: null }),
@@ -596,6 +685,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const alreadyKnown = thread?.items.some((m) => m.id === msg.id) ?? false;
     const isNew = !alreadyKnown && conv.lastMessage?.id !== msg.id;
     const counts = !fromMe && !msg.system; // system notices never become unread
+    const mentionsMe = !!msg.mentions?.includes(myId);
 
     set((state) => {
       const t = state.threads[conv.id];
@@ -611,6 +701,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
                     counts && !viewing && isNew
                       ? c.unreadCount + 1
                       : c.unreadCount,
+                  unreadMentions:
+                    counts && !viewing && isNew && mentionsMe
+                      ? (c.unreadMentions ?? 0) + 1
+                      : c.unreadMentions,
                 }
               : c,
           )
@@ -745,6 +839,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         ),
         editing: s.editing?.id === messageId ? null : s.editing,
         replyTo: s.replyTo?.id === messageId ? null : s.replyTo,
+        starred: s.starred[messageId]
+          ? (Object.fromEntries(
+              Object.entries(s.starred).filter(([k]) => k !== messageId),
+            ) as Record<string, true>)
+          : s.starred,
       };
     }),
 
@@ -888,6 +987,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ),
     }));
   },
+
+  onStarUpdate: ({ messageId, starred }) =>
+    set((s) => {
+      if (!!s.starred[messageId] === starred) return s;
+      if (starred) return { starred: { ...s.starred, [messageId]: true } };
+      const { [messageId]: _off, ...rest } = s.starred;
+      return { starred: rest };
+    }),
 
   onConversationRemoved: ({ id }) => {
     const conv = get().conversations.find((c) => c.id === id);

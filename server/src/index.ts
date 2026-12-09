@@ -11,6 +11,7 @@ import { errorHandler } from "./middleware/error";
 import authRoutes from "./routes/auth";
 import conversationRoutes from "./routes/conversations";
 import uploadRoutes, { IMAGE_EXTS } from "./routes/uploads";
+import starRoutes from "./routes/stars";
 import userRoutes from "./routes/users";
 import { initSocket } from "./socket";
 import { purgeOrphanUploads } from "./storage/orphans";
@@ -59,6 +60,7 @@ async function main() {
   app.use("/api/auth/reset", resetLimiter);
   app.use("/api/auth", authLimiter, authRoutes);
   app.use("/api/users", userRoutes);
+  app.use("/api/stars", starRoutes);
   app.use(
     "/api/uploads",
     rateLimit({

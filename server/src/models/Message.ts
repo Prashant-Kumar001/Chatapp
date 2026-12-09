@@ -32,6 +32,10 @@ const messageSchema = new Schema(
     // "Ann added Bob", "Cat left the group"… rendered as a centred notice, never counted as unread.
     system: { type: Boolean, default: false },
     replyTo: { type: Schema.Types.ObjectId, ref: "Message", default: null },
+    // Copied from another chat ("Forwarded" label). Forwards never carry replies, reactions or mentions.
+    forwarded: { type: Boolean, default: false },
+    // Group members named with @username (validated against the member list when sending).
+    mentions: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
     reactions: { type: [reactionSchema], default: [] },
     attachment: { type: attachmentSchema, default: undefined },
   },
@@ -40,5 +44,6 @@ const messageSchema = new Schema(
 
 messageSchema.index({ conversation: 1, _id: -1 });
 messageSchema.index({ conversation: 1, sender: 1, readBy: 1 });
+messageSchema.index({ conversation: 1, mentions: 1 });
 
 export const Message = model("Message", messageSchema);

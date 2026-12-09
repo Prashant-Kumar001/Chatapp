@@ -71,6 +71,31 @@ export async function getUnreadCounts(
   return counts;
 }
 
+/** Unread messages that @mention the user, per conversation. */
+export async function getUnreadMentionCounts(
+  userId: string,
+  conversationIds: Types.ObjectId[],
+) {
+  const counts = new Map<string, number>();
+  if (conversationIds.length === 0) return counts;
+  const me = new Types.ObjectId(userId);
+  const rows = await Message.aggregate<{ _id: Types.ObjectId; count: number }>([
+    {
+      $match: {
+        conversation: { $in: conversationIds },
+        sender: { $ne: me },
+        readBy: { $ne: me },
+        mentions: me,
+        deleted: false,
+        system: { $ne: true },
+      },
+    },
+    { $group: { _id: "$conversation", count: { $sum: 1 } } },
+  ]);
+  for (const row of rows) counts.set(row._id.toString(), row.count);
+  return counts;
+}
+
 export async function buildConversationDTO(
   conversationId: string,
   userId: string,
@@ -88,15 +113,17 @@ export async function buildConversationDTO(
     .lean<ConversationLean>();
   if (!conv) throw new HttpError(404, "Conversation not found");
 
-  const [unread, blocked] = await Promise.all([
+  const [unread, blocked, mentions] = await Promise.all([
     getUnreadCounts(userId, [conv._id]),
     blockedIdsOf(userId),
+    getUnreadMentionCounts(userId, [conv._id]),
   ]);
   return toConversationDTO(
     conv,
     unread.get(conv._id.toString()) ?? 0,
     userId,
     blocked,
+    mentions.get(conv._id.toString()) ?? 0,
   );
 }
 
@@ -212,6 +239,12 @@ export async function emitUserUpdated(userId: string) {
     for (const p of c.participants) audience.add(p.toString());
   emitToUsers(audience, "user:updated", toUserDTO(user), userId);
   emitToUsers([userId], "user:updated", toSelfDTO(user));
+}
+
+/** Sends my own up-to-date account (pinned / archived chats, settings) to all my open tabs and devices. */
+export async function emitSelfUpdated(userId: string) {
+  const user = await User.findById(userId).lean<UserLean>();
+  if (user) emitToUsers([userId], "user:updated", toSelfDTO(user));
 }
 
 /**

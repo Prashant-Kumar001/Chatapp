@@ -17,6 +17,7 @@ import { BlockedBar } from "@/components/BlockedBar";
 import { PinnedBar } from "@/components/PinnedBar";
 import { Composer, type ComposerHandle } from "@/components/Composer";
 import { IntroHint, RequestBar } from "@/components/RequestBar";
+import { ForwardDialog } from "@/components/ForwardDialog";
 import { MessageBubble } from "@/components/MessageBubble";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
@@ -56,6 +57,8 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
   const toggleReaction = useChatStore((s) => s.toggleReaction);
   const pinMessage = useChatStore((s) => s.pinMessage);
   const unpinMessage = useChatStore((s) => s.unpinMessage);
+  const toggleStar = useChatStore((s) => s.toggleStar);
+  const starredIds = useChatStore((s) => s.starred);
   const setReplyTo = useChatStore((s) => s.setReplyTo);
   const setEditing = useChatStore((s) => s.setEditing);
   const openImage = useLightbox((s) => s.open);
@@ -75,6 +78,7 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
   const [dragging, setDragging] = useState(false);
   const [nearBottom, setNearBottom] = useState(true);
   const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [forwarding, setForwarding] = useState<Message | null>(null);
 
   const hasConv = !!conv;
   const items = thread?.items;
@@ -204,6 +208,25 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
         .catch((err) => toast.error(errorMessage(err)));
     },
     [pinMessage, unpinMessage, conversationId],
+  );
+  const onStar = useCallback(
+    (m: Message, starred: boolean) => {
+      toggleStar(conversationId, m.id, !starred)
+        .then(() =>
+          toast.success(starred ? "Removed from starred" : "Message starred"),
+        )
+        .catch((err) => toast.error(errorMessage(err)));
+    },
+    [toggleStar, conversationId],
+  );
+  const onForward = useCallback((m: Message) => setForwarding(m), []);
+  const usernameOf = useCallback(
+    (id: string) =>
+      useChatStore
+        .getState()
+        .conversations.find((c) => c.id === conversationId)
+        ?.participants.find((p) => p.id === id)?.username,
+    [conversationId],
   );
   const onJump = useCallback(
     (messageId: string) => {
@@ -424,13 +447,17 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
                     highlighted={highlightId === row.message.id}
                     pinned={pinnedIds.has(row.message.id)}
                     avatarUrl={avatars.get(row.message.sender)}
+                    starred={!!starredIds[row.message.id]}
                     nameOf={nameOf}
+                    usernameOf={usernameOf}
                     onReply={onReply}
                     onEdit={onEdit}
                     onDelete={onDelete}
                     onReact={onReact}
                     onJump={onJump}
                     onPin={onPin}
+                    onStar={onStar}
+                    onForward={onForward}
                     onOpenImage={openImage}
                   />
                 ),
@@ -489,6 +516,12 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
           />
         </>
       )}
+
+      <ForwardDialog
+        message={forwarding}
+        fromId={conversationId}
+        onClose={() => setForwarding(null)}
+      />
 
       {dragging && (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-background/80 backdrop-blur-sm">

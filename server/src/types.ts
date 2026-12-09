@@ -13,6 +13,8 @@ export interface UserLean {
   avatarUrl?: string;
   status?: string;
   hideLastSeen?: boolean;
+  pinnedChats?: Types.ObjectId[];
+  archivedChats?: Types.ObjectId[];
   email?: string;
   deleted?: boolean;
   blocked?: Types.ObjectId[];
@@ -50,6 +52,8 @@ export interface MessageLean {
   deleted: boolean;
   edited?: boolean;
   system?: boolean;
+  forwarded?: boolean;
+  mentions?: Types.ObjectId[];
   readBy: Types.ObjectId[];
   reactions?: { emoji: string; user: Types.ObjectId }[];
   attachment?: AttachmentLean | null;

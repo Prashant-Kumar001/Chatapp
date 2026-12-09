@@ -38,6 +38,9 @@ const userSchema = new Schema(
     email: { type: String, trim: true, lowercase: true, maxlength: 254 },
     // People I blocked. They can't message me, request a chat, or add me to groups (and I can't message them).
     blocked: [{ type: Schema.Types.ObjectId, ref: "User" }],
+    // Chat list preferences (private to me): up to 3 pinned chats on top, and archived chats tucked away.
+    pinnedChats: [{ type: Schema.Types.ObjectId, ref: "Conversation" }],
+    archivedChats: [{ type: Schema.Types.ObjectId, ref: "Conversation" }],
     // Bumped on password change/reset and account deletion; tokens signed with an older value stop working.
     tokenVersion: { type: Number, default: 0 },
     deleted: { type: Boolean, default: false },

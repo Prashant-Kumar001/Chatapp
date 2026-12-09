@@ -15,6 +15,9 @@ export interface User {
   email?: string;
   /** Only present on your own account: hide my online / last-seen from others. */
   hideLastSeen?: boolean;
+  /** Only present on your own account: chats I pinned to the top (max 3) and archived. */
+  pinnedChats?: string[];
+  archivedChats?: string[];
 }
 
 export interface Reaction {
@@ -54,7 +57,25 @@ export interface Message {
   reactions: Reaction[];
   attachment: Attachment | null;
   replyTo: ReplyRef | null;
+  /** Copied here from another chat. */
+  forwarded?: boolean;
+  /** User ids named with @username in a group message. */
+  mentions?: string[];
   createdAt: string;
+}
+
+/** One row of the "Starred messages" list. */
+export interface StarItem {
+  messageId: string;
+  conversationId: string;
+  starredAt: string;
+  message: Message;
+}
+
+export interface ForwardResult {
+  conversationId: string;
+  ok: boolean;
+  error?: string;
 }
 
 export interface UploadResult extends Attachment {
@@ -102,6 +123,8 @@ export interface Conversation {
   blockedByMe: boolean;
   lastMessage: Message | null;
   unreadCount: number;
+  /** Unread messages in this group that @mention me. */
+  unreadMentions?: number;
   createdAt: string;
   updatedAt: string;
 }

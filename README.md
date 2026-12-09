@@ -21,6 +21,10 @@ MongoDB · Express · React · Node.js, written end-to-end in TypeScript. UI bui
 - Group photo, description and an admin-only "announcement" mode (only the admin can send)
 - Block / unblock people, with a blocked list in Settings
 - Pinned messages (up to 3 per chat) with a bar above the chat
+- Forward a message (text or attachment) to up to 5 chats at once; copies are labelled "Forwarded"
+- Starred messages: private bookmarks across all chats, with a list that jumps to the message
+- @mentions in groups with a member picker; mentioned people get a highlighted name, an @ badge and a notification
+- Pin up to 3 chats to the top of your list and archive chats you don't need (both are private to you)
 - Desktop notifications and a message chime, plus per-chat mute (saved on the device)
 - Account basics: change password, forgot/reset password by email, delete account (see below)
 - Details panel with members, and shared Photos/Files for any chat
@@ -79,7 +83,7 @@ Vercel preview deployments have different URLs, so add them to `CLIENT_ORIGIN` i
 
 ## Project layout
 
-```
+```text
 server/src
   index.ts              Express app, middleware, static serving, startup/shutdown
   config.ts             Environment config
@@ -124,6 +128,11 @@ Socket.IO Redis adapter and move the presence map to Redis.
 | POST | `/api/auth/forgot` | `{ identifier }` (username or email): emails a reset link; always answers the same |
 | POST | `/api/auth/reset` | `{ token, password }` |
 | POST · DELETE | `/api/conversations/:id/messages/:messageId/pin` | Pin / unpin (max 3 per chat) |
+| POST | `/api/conversations/:id/messages/:messageId/forward` | `{ conversationIds }` (max 5) → `{ results: [{ conversationId, ok, error? }] }`; each target succeeds or fails alone |
+| POST · DELETE | `/api/conversations/:id/messages/:messageId/star` | Star / unstar (private) |
+| GET | `/api/stars` | My starred messages, newest star first (chats I left are hidden) |
+| POST · DELETE | `/api/conversations/:id/chat-pin` | Pin / unpin this chat in my list (max 3) → `{ user }` |
+| POST · DELETE | `/api/conversations/:id/archive` | Archive / unarchive this chat for me → `{ user }` |
 | GET | `/api/conversations/:id` | One conversation |
 | PATCH | `/api/conversations/:id` | Edit a group `{ name?, description?, onlyAdminsMessage? }` (admin) |
 | POST · DELETE | `/api/conversations/:id/avatar` | Set (multipart `file`, image, max 5 MB) / remove the group photo (admin) |
@@ -144,7 +153,7 @@ Socket.IO Redis adapter and move the presence map to Redis.
 Socket events — server → client: `message:new`, `message:updated`, `message:deleted`,
 `messages:read`, `typing`, `presence:list`, `presence:update`, `conversation:new`,
 `conversation:updated`, `conversation:removed`, `conversation:status`, `conversation:pins`, `user:updated`,
-`block:update`. Client → server: `typing`.
+`block:update`, `stars:update`. Client → server: `typing`.
 
 ### Private accounts and chat requests
 
@@ -194,6 +203,19 @@ shared `onboarding@resend.dev` sender only delivers to your own account email un
 - **Groups**: the admin can set a photo and a 200-character description and turn on *Only admin can send messages*.
   Members still read and react. Each change posts a small notice in the chat. When the admin leaves, the new admin keeps
   those settings.
+
+### Forwarding, stars, mentions, pinned and archived chats
+
+- **Forward** copies the text and, for attachments, shares the same stored file (the upload is reference-counted, so deleting
+  the original or one copy never breaks the others). Blocked chats, requests that aren't accepted yet and admin-only groups
+  refuse the copy and report why; other targets still go through.
+- **Stars** are stored per user (`Star` collection) and synced between your tabs with `stars:update`. Deleting a message
+  removes everyone's stars on it.
+- **Mentions** are resolved on the server from `@username` text, only for members of that group, never yourself. The message
+  stores the ids; the chat list returns `unreadMentions`. Editing a message re-resolves them.
+- **Pinned / archived chats** live on the user (`pinnedChats`, `archivedChats`), so they follow you across devices. Archiving
+  unpins and pinning unarchives. Archived chats stay out of the main list (search still finds them) and remain archived when
+  new messages arrive.
 
 ### Uploads
 

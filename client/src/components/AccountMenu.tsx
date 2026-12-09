@@ -1,6 +1,7 @@
-import { LogOut, Moon, Settings, Sun } from "lucide-react";
+import { LogOut, Moon, Settings, Star, Sun } from "lucide-react";
 import { useState } from "react";
 import { SettingsDialog } from "@/components/SettingsDialog";
+import { StarredDialog } from "@/components/StarredDialog";
 import { UserAvatar } from "@/components/UserAvatar";
 import {
   DropdownMenu,
@@ -22,6 +23,7 @@ export function AccountMenu({
   const logout = useAuthStore((s) => s.logout);
   const { theme, toggle } = useThemeStore();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [starredOpen, setStarredOpen] = useState(false);
   if (!user) return null;
 
   return (
@@ -49,6 +51,9 @@ export function AccountMenu({
             </span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setStarredOpen(true)}>
+            <Star /> Starred messages
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
             <Settings /> Settings
           </DropdownMenuItem>
@@ -62,6 +67,7 @@ export function AccountMenu({
         </DropdownMenuContent>
       </DropdownMenu>
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <StarredDialog open={starredOpen} onOpenChange={setStarredOpen} />
     </>
   );
 }

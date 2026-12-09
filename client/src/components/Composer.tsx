@@ -14,6 +14,7 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -26,6 +27,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { UserAvatar } from "@/components/UserAvatar";
 import { errorMessage } from "@/lib/api";
 import { messageSummary } from "@/lib/conversation";
 import { formatBytes } from "@/lib/format";
@@ -75,6 +77,14 @@ export const Composer = forwardRef<
   const [pending, setPending] = useState<Pending[]>([]);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  // @mention picker (groups only)
+  const members = useChatStore((s) => {
+    const c = s.conversations.find((x) => x.id === conversationId);
+    return c?.isGroup ? c.participants : undefined;
+  });
+  const [caret, setCaret] = useState(0);
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const [mentionClosed, setMentionClosed] = useState(false);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -201,9 +211,53 @@ export const Composer = forwardRef<
     setPending((prev) => prev.filter((x) => x.key !== key));
   };
 
+  /* ---- @mentions ---- */
+  const mentionQuery = useMemo(() => {
+    if (!members) return null;
+    const m = /(?:^|[^a-zA-Z0-9_])@([a-zA-Z0-9_]*)$/.exec(text.slice(0, caret));
+    return m ? m[1]!.toLowerCase() : null;
+  }, [members, text, caret]);
+  const mentionMatches = useMemo(() => {
+    if (mentionQuery === null || !members || mentionClosed) return [];
+    return members
+      .filter(
+        (p) =>
+          p.id !== meId &&
+          !p.deleted &&
+          (p.username.toLowerCase().startsWith(mentionQuery) ||
+            p.displayName.toLowerCase().includes(mentionQuery)),
+      )
+      .slice(0, 6);
+  }, [members, mentionQuery, mentionClosed, meId]);
+  const pickerOpen = mentionMatches.length > 0;
+  const activeMention = Math.min(
+    mentionIdx,
+    Math.max(mentionMatches.length - 1, 0),
+  );
+
+  const pickMention = (username: string) => {
+    if (mentionQuery === null) return;
+    const start = caret - mentionQuery.length - 1;
+    const insert = `@${username} `;
+    const next = text.slice(0, start) + insert + text.slice(caret);
+    if (next.length > limit) return;
+    setText(next);
+    setMentionIdx(0);
+    const pos = start + insert.length;
+    setCaret(pos);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      el?.focus();
+      el?.setSelectionRange(pos, pos);
+    });
+  };
+
   /* ---- typing indicator ---- */
-  const onChange = (value: string) => {
+  const onChange = (value: string, caretPos = value.length) => {
     setText(value);
+    setCaret(caretPos);
+    setMentionClosed(false);
+    setMentionIdx(0);
     if (editing) return;
     if (value.trim()) {
       setTyping(true);
@@ -318,7 +372,46 @@ export const Composer = forwardRef<
   ) : null;
 
   return (
-    <div className="border-t bg-card px-3 pb-3 pt-2">
+    <div className="relative border-t bg-card px-3 pb-3 pt-2">
+      {pickerOpen && (
+        <ul
+          role="listbox"
+          aria-label="Mention someone"
+          className="absolute bottom-full left-3 z-30 mb-1 w-72 max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border bg-popover p-1 shadow-lg animate-in fade-in slide-in-from-bottom-1"
+        >
+          {mentionMatches.map((p, i) => (
+            <li
+              key={p.id}
+              role="option"
+              aria-selected={i === activeMention}
+              onMouseDown={(e) => {
+                e.preventDefault(); // keep focus (and the caret) in the textarea
+                pickMention(p.username);
+              }}
+              onMouseEnter={() => setMentionIdx(i)}
+              className={cn(
+                "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5",
+                i === activeMention && "bg-accent",
+              )}
+            >
+              <UserAvatar
+                id={p.id}
+                name={p.displayName}
+                src={p.avatarUrl}
+                className="h-7 w-7 text-[10px]"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">
+                  {p.displayName}
+                </span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  @{p.username}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {contextBar}
 
       {pending.length > 0 && (
@@ -384,7 +477,8 @@ export const Composer = forwardRef<
                 : "Write a message…"
           }
           className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => onChange(e.target.value, e.target.selectionStart)}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onPaste={(e) => {
             const files = [...e.clipboardData.files];
             if (files.length > 0) {
@@ -393,6 +487,26 @@ export const Composer = forwardRef<
             }
           }}
           onKeyDown={(e) => {
+            if (pickerOpen && !e.nativeEvent.isComposing) {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const n = mentionMatches.length;
+                setMentionIdx(
+                  (activeMention + (e.key === "ArrowDown" ? 1 : n - 1)) % n,
+                );
+                return;
+              }
+              if (e.key === "Enter" || e.key === "Tab") {
+                e.preventDefault();
+                pickMention(mentionMatches[activeMention]!.username);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setMentionClosed(true);
+                return;
+              }
+            }
             if (
               e.key === "Enter" &&
               !e.shiftKey &&
