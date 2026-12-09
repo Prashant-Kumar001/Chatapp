@@ -11,6 +11,8 @@ export interface UserLean {
   isPrivate?: boolean;
   bio?: string;
   avatarUrl?: string;
+  status?: string;
+  hideLastSeen?: boolean;
   email?: string;
   deleted?: boolean;
   blocked?: Types.ObjectId[];
@@ -94,6 +96,14 @@ export interface ConversationLean {
   isGroup: boolean;
   name?: string;
   admin?: Types.ObjectId;
+  description?: string;
+  avatarUrl?: string;
+  avatarRef?: {
+    storage?: "local" | "cloudinary";
+    filename: string;
+    resourceType?: "image" | "raw";
+  };
+  onlyAdminsMessage?: boolean;
   createdBy: Types.ObjectId;
   status?: ConversationStatus;
   requester?: Types.ObjectId;
@@ -110,6 +120,12 @@ export interface ConversationMembers {
   isGroup: boolean;
   name?: string;
   admin?: Types.ObjectId;
+  onlyAdminsMessage?: boolean;
+  avatarRef?: {
+    storage?: "local" | "cloudinary";
+    filename: string;
+    resourceType?: "image" | "raw";
+  };
   status?: ConversationStatus;
   requester?: Types.ObjectId;
   pinned?: { message: Types.ObjectId; by: Types.ObjectId; at: Date }[];

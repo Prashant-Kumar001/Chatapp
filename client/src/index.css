@@ -89,13 +89,20 @@
 /* Chat canvas: a faint dot grid so the message area has texture without competing with bubbles */
 .chat-bg {
   background-color: hsl(var(--chat));
-  background-image: radial-gradient(hsl(var(--foreground) / 0.07) 1px, transparent 1px);
+  background-image: radial-gradient(
+    hsl(var(--foreground) / 0.07) 1px,
+    transparent 1px
+  );
   background-size: 22px 22px;
 }
 
 /* Own messages: indigo→violet gradient with white text in both themes */
 .bubble-mine {
-  background-image: linear-gradient(135deg, hsl(var(--bubble-mine-1)), hsl(var(--bubble-mine-2)));
+  background-image: linear-gradient(
+    135deg,
+    hsl(var(--bubble-mine-1)),
+    hsl(var(--bubble-mine-2))
+  );
   color: white;
 }
 
@@ -123,4 +130,128 @@
   .message-flash {
     animation: none;
   }
+}
+
+/* ---- Personalisation: accent colours (data-accent) and chat wallpaper (data-tone / data-pattern) ---- */
+:root[data-accent="violet"] {
+  --primary: 262 80% 58%;
+  --ring: 262 80% 58%;
+  --accent: 262 70% 96%;
+  --accent-foreground: 262 60% 40%;
+  --bubble-mine-1: 262 78% 58%;
+  --bubble-mine-2: 280 75% 58%;
+}
+:root.dark[data-accent="violet"] {
+  --primary: 262 85% 70%;
+  --ring: 262 85% 70%;
+  --accent: 262 30% 18%;
+  --accent-foreground: 262 90% 88%;
+  --bubble-mine-1: 262 65% 54%;
+  --bubble-mine-2: 280 60% 52%;
+}
+:root[data-accent="rose"] {
+  --primary: 346 80% 54%;
+  --ring: 346 80% 54%;
+  --accent: 346 80% 96%;
+  --accent-foreground: 346 65% 40%;
+  --bubble-mine-1: 346 78% 54%;
+  --bubble-mine-2: 20 85% 56%;
+}
+:root.dark[data-accent="rose"] {
+  --primary: 346 85% 68%;
+  --ring: 346 85% 68%;
+  --accent: 346 28% 18%;
+  --accent-foreground: 346 90% 90%;
+  --bubble-mine-1: 346 65% 52%;
+  --bubble-mine-2: 20 70% 50%;
+}
+:root[data-accent="emerald"] {
+  --primary: 158 72% 33%;
+  --ring: 158 72% 33%;
+  --accent: 158 55% 94%;
+  --accent-foreground: 158 70% 25%;
+  --bubble-mine-1: 158 70% 34%;
+  --bubble-mine-2: 178 70% 34%;
+}
+:root.dark[data-accent="emerald"] {
+  --primary: 158 65% 48%;
+  --ring: 158 65% 48%;
+  --accent: 158 28% 16%;
+  --accent-foreground: 158 70% 85%;
+  --bubble-mine-1: 158 65% 36%;
+  --bubble-mine-2: 178 60% 34%;
+}
+:root[data-accent="amber"] {
+  --primary: 28 92% 40%;
+  --ring: 28 92% 40%;
+  --accent: 36 90% 94%;
+  --accent-foreground: 28 85% 28%;
+  --bubble-mine-1: 28 90% 44%;
+  --bubble-mine-2: 12 85% 50%;
+}
+:root.dark[data-accent="amber"] {
+  --primary: 38 92% 58%;
+  --ring: 38 92% 58%;
+  --accent: 32 30% 17%;
+  --accent-foreground: 38 90% 85%;
+  --bubble-mine-1: 28 80% 44%;
+  --bubble-mine-2: 12 70% 44%;
+}
+:root[data-accent="sky"] {
+  --primary: 205 85% 42%;
+  --ring: 205 85% 42%;
+  --accent: 205 80% 94%;
+  --accent-foreground: 205 80% 28%;
+  --bubble-mine-1: 205 85% 44%;
+  --bubble-mine-2: 225 80% 52%;
+}
+:root.dark[data-accent="sky"] {
+  --primary: 205 90% 62%;
+  --ring: 205 90% 62%;
+  --accent: 205 30% 17%;
+  --accent-foreground: 205 90% 88%;
+  --bubble-mine-1: 205 75% 44%;
+  --bubble-mine-2: 225 65% 48%;
+}
+:root[data-tone="warm"] {
+  --chat: 38 40% 94%;
+}
+:root.dark[data-tone="warm"] {
+  --chat: 30 12% 10%;
+}
+:root[data-tone="mint"] {
+  --chat: 150 30% 94%;
+}
+:root.dark[data-tone="mint"] {
+  --chat: 160 16% 9%;
+}
+:root[data-tone="sky"] {
+  --chat: 205 45% 94%;
+}
+:root.dark[data-tone="sky"] {
+  --chat: 210 22% 10%;
+}
+:root[data-tone="rose"] {
+  --chat: 345 40% 95%;
+}
+:root.dark[data-tone="rose"] {
+  --chat: 340 14% 10%;
+}
+
+:root[data-pattern="none"] .chat-bg {
+  background-image: none;
+}
+:root[data-pattern="grid"] .chat-bg {
+  background-image:
+    linear-gradient(hsl(var(--foreground) / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(var(--foreground) / 0.05) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+:root[data-pattern="lines"] .chat-bg {
+  background-image: repeating-linear-gradient(
+    135deg,
+    hsl(var(--foreground) / 0.045) 0 1px,
+    transparent 1px 14px
+  );
+  background-size: auto;
 }

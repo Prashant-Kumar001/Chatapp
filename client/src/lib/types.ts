@@ -6,11 +6,15 @@ export interface User {
   /** Private accounts: new people must send a request that the owner accepts. */
   isPrivate?: boolean;
   bio?: string;
+  /** Short status line ("At work", "Busy"). */
+  status?: string;
   avatarUrl?: string;
   /** Anonymised placeholder left behind by a deleted account. */
   deleted?: boolean;
   /** Only present on your own account. */
   email?: string;
+  /** Only present on your own account: hide my online / last-seen from others. */
+  hideLastSeen?: boolean;
 }
 
 export interface Reaction {
@@ -61,6 +65,9 @@ export interface ConversationPatch {
   id: string;
   name?: string;
   admin?: string;
+  description?: string;
+  avatarUrl?: string;
+  onlyAdminsMessage?: boolean;
   participants: User[];
 }
 
@@ -81,6 +88,10 @@ export interface Conversation {
   isGroup: boolean;
   name?: string;
   admin?: string;
+  /** Groups: short description, photo, and "only admins can send messages" mode. */
+  description?: string;
+  avatarUrl?: string;
+  onlyAdminsMessage?: boolean;
   createdBy: string;
   /** 1:1 chats with a private account start "pending" until the other person accepts. */
   status: ConversationStatus;

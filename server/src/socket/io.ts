@@ -30,3 +30,12 @@ export function emitToUsers(
 export function disconnectUser(userId: string) {
   getIO().in(userRoom(userId)).disconnectSockets(true);
 }
+
+/** userId -> number of open sockets (a user may have several tabs). */
+const connections = new Map<string, number>();
+export const connectionCount = (userId: string) => connections.get(userId) ?? 0;
+export const setConnectionCount = (userId: string, n: number) => {
+  if (n > 0) connections.set(userId, n);
+  else connections.delete(userId);
+};
+export const connectedUserIds = () => [...connections.keys()];

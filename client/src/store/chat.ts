@@ -91,6 +91,13 @@ interface ChatState {
   startDirect: (userId: string) => Promise<string>;
   createGroup: (name: string, participantIds: string[]) => Promise<string>;
   renameGroup: (id: string, name: string) => Promise<void>;
+  /** Admin-only: description and/or "only admins can send" (and name). */
+  updateGroup: (
+    id: string,
+    patch: { name?: string; description?: string; onlyAdminsMessage?: boolean },
+  ) => Promise<void>;
+  uploadGroupAvatar: (id: string, file: File) => Promise<void>;
+  removeGroupAvatar: (id: string) => Promise<void>;
   addMembers: (id: string, userIds: string[]) => Promise<void>;
   /** Remove someone (admin) or leave (own id). */
   removeMember: (id: string, userId: string) => Promise<void>;
@@ -498,6 +505,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
     get().onConversationUpdated(conv);
   },
 
+  updateGroup: async (id, patch) => {
+    const conv = await api.patch<Conversation>(`/conversations/${id}`, patch);
+    get().onConversationUpdated(conv);
+  },
+
+  uploadGroupAvatar: async (id, file) => {
+    const form = new FormData();
+    form.append("file", file);
+    get().onConversationUpdated(
+      await api.upload<Conversation>(`/conversations/${id}/avatar`, form),
+    );
+  },
+
+  removeGroupAvatar: async (id) => {
+    get().onConversationUpdated(
+      await api.delete<Conversation>(`/conversations/${id}/avatar`),
+    );
+  },
+
   addMembers: async (id, userIds) => {
     const conv = await api.post<Conversation>(`/conversations/${id}/members`, {
       userIds,
@@ -758,7 +784,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
   onPresenceUpdate: ({ userId, online, lastSeen }) =>
     set((s) => ({
       online: { ...s.online, [userId]: online },
-      lastSeen: lastSeen ? { ...s.lastSeen, [userId]: lastSeen } : s.lastSeen,
+      lastSeen: lastSeen
+        ? { ...s.lastSeen, [userId]: lastSeen }
+        : online
+          ? s.lastSeen
+          : // offline with no time = they hide it, so forget the one we had
+            Object.fromEntries(
+              Object.entries(s.lastSeen).filter(([id]) => id !== userId),
+            ),
     })),
 
   onConversationNew: (conv) =>
@@ -772,6 +805,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ...c,
               name: patch.name,
               admin: patch.admin,
+              description: patch.description ?? "",
+              avatarUrl: patch.avatarUrl, // absent means the photo was removed
+              onlyAdminsMessage: Boolean(patch.onlyAdminsMessage),
               participants: patch.participants,
             }
           : c,
@@ -837,7 +873,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ...c,
               participants: c.participants.map((p) =>
                 p.id === user.id
-                  ? { ...p, ...user, avatarUrl: user.avatarUrl, bio: user.bio }
+                  ? {
+                      ...p,
+                      ...user,
+                      avatarUrl: user.avatarUrl,
+                      bio: user.bio,
+                      status: user.status,
+                      lastSeen: user.lastSeen,
+                    }
                   : p,
               ),
             }

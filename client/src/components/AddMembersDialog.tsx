@@ -146,6 +146,7 @@ export function AddMembersDialog({
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">
                         @{u.username}
+                        {u.status ? ` · ${u.status}` : ""}
                       </span>
                     </span>
                   </label>

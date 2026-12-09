@@ -23,6 +23,8 @@ interface AuthState {
     displayName?: string;
     bio?: string;
     email?: string;
+    status?: string;
+    hideLastSeen?: boolean;
   }) => Promise<void>;
   uploadAvatar: (file: File) => Promise<void>;
   removeAvatar: () => Promise<void>;

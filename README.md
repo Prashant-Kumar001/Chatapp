@@ -16,6 +16,9 @@ MongoDB · Express · React · Node.js, written end-to-end in TypeScript. UI bui
 - Group management: rename, add/remove members, leave, admin rights (passed on when the admin leaves), system notices
 - Private accounts and chat requests (see below)
 - Profiles: photo, bio, display name, optional email; avatars show in lists, chats and group messages
+- Status line ("At work", "Busy"…) and a privacy switch to hide online / last seen
+- Look & feel: accent colour, chat wallpaper (colour + pattern) and light/dark, saved per device
+- Group photo, description and an admin-only "announcement" mode (only the admin can send)
 - Block / unblock people, with a blocked list in Settings
 - Pinned messages (up to 3 per chat) with a bar above the chat
 - Desktop notifications and a message chime, plus per-chat mute (saved on the device)
@@ -76,7 +79,7 @@ Vercel preview deployments have different URLs, so add them to `CLIENT_ORIGIN` i
 
 ## Project layout
 
-```text
+```
 server/src
   index.ts              Express app, middleware, static serving, startup/shutdown
   config.ts             Environment config
@@ -112,7 +115,7 @@ Socket.IO Redis adapter and move the presence map to Redis.
 | GET | `/api/users?q=` | Search people |
 | GET | `/api/conversations` | My conversations with last message and unread count |
 | POST | `/api/conversations` | `{ userId }` for a 1:1 chat, or `{ name, participantIds }` for a group |
-| PATCH | `/api/users/me` | Update `{ displayName?, bio?, email?, isPrivate? }` (empty email removes it) |
+| PATCH | `/api/users/me` | Update `{ displayName?, bio?, status?, email?, isPrivate?, hideLastSeen? }` (empty email removes it) |
 | POST · DELETE | `/api/users/me/avatar` | Upload (multipart `file`, image, max 5 MB) / remove my profile photo |
 | PATCH | `/api/users/me/password` | `{ currentPassword, newPassword }` → fresh token; other sessions are signed out |
 | DELETE | `/api/users/me` | `{ password }` — delete my account |
@@ -122,7 +125,8 @@ Socket.IO Redis adapter and move the presence map to Redis.
 | POST | `/api/auth/reset` | `{ token, password }` |
 | POST · DELETE | `/api/conversations/:id/messages/:messageId/pin` | Pin / unpin (max 3 per chat) |
 | GET | `/api/conversations/:id` | One conversation |
-| PATCH | `/api/conversations/:id` | Rename a group `{ name }` (admin) |
+| PATCH | `/api/conversations/:id` | Edit a group `{ name?, description?, onlyAdminsMessage? }` (admin) |
+| POST · DELETE | `/api/conversations/:id/avatar` | Set (multipart `file`, image, max 5 MB) / remove the group photo (admin) |
 | POST | `/api/conversations/:id/members` | Add members `{ userIds }` (admin) |
 | DELETE | `/api/conversations/:id/members/:userId` | Remove a member (admin) or leave (yourself) |
 | GET | `/api/conversations/:id/messages?before=&after=&around=&limit=` | Paginated history / window around a message |
@@ -179,6 +183,17 @@ before this feature have no status and count as `active`.
 `Chatter <noreply@yourdomain.com>`) on the server, plus `APP_URL` (your Vercel URL; defaults to the first
 `CLIENT_ORIGIN`). Without `RESEND_API_KEY` the reset link is only written to the server log (`[mail:dev]`). Resend's
 shared `onboarding@resend.dev` sender only delivers to your own account email until you verify a domain.
+
+### Personalisation
+
+- **Status line** (max 60 characters) shows in the contact details and when starting chats. **Hide online and last seen**
+  (*Settings -> Privacy*) makes you look offline with no last-seen time to everyone else; you still see theirs.
+- **Look** (*Settings -> Look*): six accent colours, five wallpaper colours and four patterns (dots, grid, lines, plain), with a
+  live preview. Stored in the browser (`localStorage`) and applied through `data-accent` / `data-tone` / `data-pattern`
+  attributes read by `index.css`, so it is per device and costs nothing on the server.
+- **Groups**: the admin can set a photo and a 200-character description and turn on *Only admin can send messages*.
+  Members still read and react. Each change posts a small notice in the chat. When the admin leaves, the new admin keeps
+  those settings.
 
 ### Uploads
 

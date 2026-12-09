@@ -8,6 +8,24 @@ const conversationSchema = new Schema(
       { type: Schema.Types.ObjectId, ref: "User", required: true },
     ],
     admin: { type: Schema.Types.ObjectId, ref: "User" },
+    // Group personalisation: description, photo, and an "only admins can send" announcement mode.
+    description: { type: String, trim: true, maxlength: 200, default: "" },
+    avatarUrl: { type: String },
+    avatarRef: {
+      type: new Schema(
+        {
+          storage: {
+            type: String,
+            enum: ["local", "cloudinary"],
+            default: "local",
+          },
+          filename: { type: String, required: true },
+          resourceType: { type: String, enum: ["image", "raw"] },
+        },
+        { _id: false },
+      ),
+    },
+    onlyAdminsMessage: { type: Boolean, default: false },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     lastMessage: { type: Schema.Types.ObjectId, ref: "Message", default: null },
     // 1:1 chats with a private account start as "pending": the requester may send one intro message

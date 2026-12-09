@@ -9,6 +9,7 @@ import { requireAuth } from "../middleware/auth";
 import { Conversation } from "../models/Conversation";
 import { User } from "../models/User";
 import { disconnectUser, emitToUsers } from "../socket/io";
+import { broadcastPresence } from "../socket";
 import { removeFile, saveFile } from "../storage";
 import type { UserLean } from "../types";
 import { forgetAuthState } from "../utils/authState";
@@ -99,6 +100,12 @@ const profileSchema = z
       .optional(),
     email: z.union([emailField, z.literal("")]).optional(),
     isPrivate: z.boolean().optional(),
+    status: z
+      .string()
+      .trim()
+      .max(60, "Status can be at most 60 characters")
+      .optional(),
+    hideLastSeen: z.boolean().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: "Nothing to update" });
 
@@ -112,6 +119,8 @@ router.patch(
     if (body.displayName !== undefined) set.displayName = body.displayName;
     if (body.bio !== undefined) set.bio = body.bio;
     if (body.isPrivate !== undefined) set.isPrivate = body.isPrivate;
+    if (body.status !== undefined) set.status = body.status;
+    if (body.hideLastSeen !== undefined) set.hideLastSeen = body.hideLastSeen;
     if (body.email !== undefined) {
       if (body.email === "") unset.email = 1;
       else {
@@ -136,12 +145,21 @@ router.patch(
     );
     const user = await loadSelf(req.userId);
     res.json({ user: toSelfDTO(user) });
-    if (
+    const profileChanged =
       body.displayName !== undefined ||
       body.bio !== undefined ||
-      body.isPrivate !== undefined
-    ) {
-      void emitUserUpdated(req.userId).catch(() => undefined);
+      body.isPrivate !== undefined ||
+      body.status !== undefined ||
+      body.hideLastSeen !== undefined;
+    // Profile first, then presence, so peers never briefly see a stale last-seen time.
+    if (profileChanged) {
+      void emitUserUpdated(req.userId)
+        .then(() =>
+          body.hideLastSeen !== undefined
+            ? broadcastPresence(req.userId)
+            : undefined,
+        )
+        .catch(() => undefined);
     }
   }),
 );

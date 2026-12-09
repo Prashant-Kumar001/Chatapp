@@ -17,7 +17,7 @@ export function UserAvatar({ id, name, group, online, src, className }: Props) {
   return (
     <div className="relative shrink-0">
       <Avatar className={className}>
-        {!group && src && <AvatarImage src={previewUrl(src, 160)} alt="" />}
+        {src && <AvatarImage src={previewUrl(src, 160)} alt="" />}
         <AvatarFallback
           className={cn(
             "text-sm font-semibold",

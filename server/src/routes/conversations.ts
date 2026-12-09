@@ -1,4 +1,5 @@
 import { Router } from "express";
+import multer from "multer";
 import { z } from "zod";
 import { requireAuth } from "../middleware/auth";
 import { Conversation } from "../models/Conversation";
@@ -6,7 +7,9 @@ import { Message } from "../models/Message";
 import { Upload } from "../models/Upload";
 import { User } from "../models/User";
 import { emitToUsers } from "../socket/io";
-import { removeFile } from "../storage";
+import { config } from "../config";
+import { removeFile, saveFile } from "../storage";
+import { IMAGE_TYPES } from "./uploads";
 import type { ConversationLean, ConversationMembers } from "../types";
 import {
   INTRO_MAX_CHARS,
@@ -78,6 +81,11 @@ const emojiSchema = z.object({
     .refine((v) => /\p{Extended_Pictographic}/u.test(v), "That isn't an emoji"),
 });
 
+const groupAvatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: config.maxAvatarBytes, files: 1 },
+});
+
 const MAX_DISTINCT_REACTIONS = 12;
 const MAX_GROUP_SIZE = 50;
 
@@ -139,11 +147,13 @@ router.post(
       if (other === me)
         throw new HttpError(400, "You can't start a chat with yourself");
       const [target, mineDoc] = await Promise.all([
-        User.findById(other).select("isPrivate blocked deleted").lean<{
-          isPrivate?: boolean;
-          blocked?: unknown[];
-          deleted?: boolean;
-        }>(),
+        User.findById(other)
+          .select("isPrivate blocked deleted")
+          .lean<{
+            isPrivate?: boolean;
+            blocked?: unknown[];
+            deleted?: boolean;
+          }>(),
         User.findById(me).select("blocked").lean<{ blocked?: unknown[] }>(),
       ]);
       if (!target || target.deleted) throw new HttpError(404, "User not found");
@@ -212,29 +222,133 @@ router.get(
 
 /* ----------------------------- group management ---------------------------- */
 
+const groupEditSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, "Group name is required")
+      .max(60, "Group name is too long")
+      .optional(),
+    description: z
+      .string()
+      .trim()
+      .max(200, "Description can be at most 200 characters")
+      .optional(),
+    onlyAdminsMessage: z.boolean().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: "Nothing to update" });
+
+// Admin edits the group's name, description, or whether only admins may send messages.
 router.patch(
   "/:id",
   asyncHandler(async (req, res) => {
     const me = req.userId;
     const conv = await assertMember(param(req.params.id), me);
     assertGroupAdmin(conv, me);
-    const { name } = z
-      .object({
-        name: z
-          .string()
-          .trim()
-          .min(1, "Group name is required")
-          .max(60, "Group name is too long"),
-      })
-      .parse(req.body);
+    const body = groupEditSchema.parse(req.body);
+    const current = await Conversation.findById(conv._id)
+      .select("name description onlyAdminsMessage")
+      .lean<{
+        name?: string;
+        description?: string;
+        onlyAdminsMessage?: boolean;
+      }>();
 
-    if (name !== conv.name) {
-      await Conversation.updateOne({ _id: conv._id }, { name });
+    const set: Record<string, unknown> = {};
+    const notices: string[] = [];
+    if (body.name !== undefined && body.name !== current?.name) {
+      set.name = body.name;
+      notices.push(`renamed the group to “${body.name}”`);
+    }
+    if (
+      body.description !== undefined &&
+      body.description !== (current?.description ?? "")
+    ) {
+      set.description = body.description;
+      notices.push(
+        body.description
+          ? "changed the group description"
+          : "removed the group description",
+      );
+    }
+    if (
+      body.onlyAdminsMessage !== undefined &&
+      body.onlyAdminsMessage !== Boolean(current?.onlyAdminsMessage)
+    ) {
+      set.onlyAdminsMessage = body.onlyAdminsMessage;
+      notices.push(
+        body.onlyAdminsMessage
+          ? "made this group admin-only: only admins can send messages"
+          : "allowed everyone to send messages",
+      );
+    }
+
+    if (notices.length > 0) {
+      await Conversation.updateOne({ _id: conv._id }, { $set: set });
+      await emitConversationPatch(conv._id.toString(), ids(conv));
+      for (const text of notices)
+        await postSystemMessage(conv._id, me, text, ids(conv));
+    }
+    res.json(await buildConversationDTO(conv._id.toString(), me));
+  }),
+);
+
+router.post(
+  "/:id/avatar",
+  groupAvatarUpload.single("file"),
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+    assertGroupAdmin(conv, me);
+    const file = req.file;
+    if (!file) throw new HttpError(400, "No image uploaded");
+    const image = IMAGE_TYPES.find((t) => t.test(file.buffer));
+    if (!image)
+      throw new HttpError(400, "Please choose a PNG, JPEG, GIF or WebP image");
+
+    const stored = await saveFile({
+      buffer: file.buffer,
+      ext: image.ext,
+      isImage: true,
+      folder: "group-avatars",
+    });
+    await Conversation.updateOne(
+      { _id: conv._id },
+      {
+        avatarUrl: stored.url,
+        avatarRef: {
+          storage: stored.storage,
+          filename: stored.filename,
+          resourceType: stored.resourceType,
+        },
+      },
+    );
+    if (conv.avatarRef) void removeFile(conv.avatarRef);
+
+    await emitConversationPatch(conv._id.toString(), ids(conv));
+    await postSystemMessage(conv._id, me, "changed the group photo", ids(conv));
+    res.json(await buildConversationDTO(conv._id.toString(), me));
+  }),
+);
+
+router.delete(
+  "/:id/avatar",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+    assertGroupAdmin(conv, me);
+    if (conv.avatarRef) {
+      await Conversation.updateOne(
+        { _id: conv._id },
+        { $unset: { avatarUrl: 1, avatarRef: 1 } },
+      );
+      void removeFile(conv.avatarRef);
       await emitConversationPatch(conv._id.toString(), ids(conv));
       await postSystemMessage(
         conv._id,
         me,
-        `renamed the group to “${name}”`,
+        "removed the group photo",
         ids(conv),
       );
     }
@@ -364,6 +478,10 @@ async function cleanupConversation(conversationId: string) {
     await Promise.all(docs.map((d) => removeFile(d)));
     await Upload.deleteMany({ _id: { $in: uploadIds } });
   }
+  const photo = await Conversation.findById(conversationId)
+    .select("avatarRef")
+    .lean<{ avatarRef?: StoredDoc }>();
+  if (photo?.avatarRef) void removeFile(photo.avatarRef);
   await Message.deleteMany({ conversation: conversationId });
   await Conversation.deleteOne({ _id: conversationId });
 }
@@ -495,6 +613,16 @@ router.post(
     const { content, replyTo, attachmentId } = sendSchema.parse(req.body);
 
     await assertDirectChatOpen(me, conv);
+    if (
+      conv.isGroup &&
+      conv.onlyAdminsMessage &&
+      conv.admin?.toString() !== me
+    ) {
+      throw new HttpError(
+        403,
+        "Only the group admin can send messages in this group",
+      );
+    }
     if (conv.status === "declined")
       throw new HttpError(403, "This request wasn't accepted");
     if (conv.status === "pending") {

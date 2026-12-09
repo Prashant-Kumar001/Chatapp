@@ -248,6 +248,7 @@ function Person({ user }: { user: User }) {
       </span>
       <span className="block truncate text-xs text-muted-foreground">
         @{user.username}
+        {user.status ? ` · ${user.status}` : ""}
         {user.isPrivate && " · Private, they'll need to accept"}
       </span>
     </span>

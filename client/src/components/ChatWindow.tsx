@@ -4,6 +4,7 @@ import {
   Info,
   Loader2,
   Lock,
+  Megaphone,
   MessageSquareText,
   Paperclip,
   Search,
@@ -294,7 +295,9 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
             name={title}
             group={conv.isGroup}
             online={otherOnline}
-            src={conv.isGroup ? undefined : otherUser(conv, meId)?.avatarUrl}
+            src={
+              conv.isGroup ? conv.avatarUrl : otherUser(conv, meId)?.avatarUrl
+            }
             className="h-10 w-10"
           />
           <div className="min-w-0">
@@ -460,7 +463,13 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
         )}
       </div>
 
-      {!conv.isGroup && (conv.blockedByMe || otherUser(conv, meId)?.deleted) ? (
+      {conv.isGroup && conv.onlyAdminsMessage && conv.admin !== meId ? (
+        <div className="flex items-center justify-center gap-2 border-t bg-card px-4 py-4 text-sm text-muted-foreground">
+          <Megaphone className="h-4 w-4 shrink-0" /> Only the group admin can
+          send messages here.
+        </div>
+      ) : !conv.isGroup &&
+        (conv.blockedByMe || otherUser(conv, meId)?.deleted) ? (
         <BlockedBar
           other={otherUser(conv, meId)}
           deleted={!!otherUser(conv, meId)?.deleted}

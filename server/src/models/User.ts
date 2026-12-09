@@ -28,6 +28,10 @@ const userSchema = new Schema(
     // Private accounts: strangers can only send one short intro message until the owner accepts.
     isPrivate: { type: Boolean, default: false },
     bio: { type: String, trim: true, maxlength: 160, default: "" },
+    // Short status line shown under the name ("At work", "Busy", …).
+    status: { type: String, trim: true, maxlength: 60, default: "" },
+    // Hides "online" and "last seen" from everyone else (you still see theirs).
+    hideLastSeen: { type: Boolean, default: false },
     avatarUrl: { type: String },
     avatarRef: { type: avatarRefSchema },
     // Optional; only used to send password-reset links. Never shown to other people.
