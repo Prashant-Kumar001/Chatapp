@@ -6,12 +6,23 @@ import { User } from "../models/User";
 import type { ConversationMembers } from "../types";
 import { isObjectId } from "../utils/errors";
 import { authenticate } from "../utils/authState";
-import { connectedUserIds, connectionCount, emitToUsers, getIO, setConnectionCount, setIO, userRoom } from "./io";
+import {
+  connectedUserIds,
+  connectionCount,
+  emitToUsers,
+  getIO,
+  setConnectionCount,
+  setIO,
+  userRoom,
+} from "./io";
 
 /** People who chose to hide when they're online / last seen. */
 async function hiddenAmong(ids: string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
-  const rows = await User.find({ _id: { $in: ids }, hideLastSeen: true } as never)
+  const rows = await User.find({
+    _id: { $in: ids },
+    hideLastSeen: true,
+  } as never)
     .select("_id")
     .lean<{ _id: { toString(): string } }[]>();
   return new Set(rows.map((r) => r._id.toString()));
@@ -22,12 +33,20 @@ async function hiddenAmong(ids: string[]): Promise<Set<string>> {
  * Hidden people always look offline with no last-seen time.
  */
 export async function broadcastPresence(userId: string) {
-  const user = await User.findById(userId).select("hideLastSeen lastSeen").lean<{ hideLastSeen?: boolean; lastSeen?: Date }>();
+  const user = await User.findById(userId)
+    .select("hideLastSeen lastSeen")
+    .lean<{ hideLastSeen?: boolean; lastSeen?: Date }>();
   if (!user) return;
   const io = getIO();
   if (user.hideLastSeen) io.emit("presence:update", { userId, online: false });
-  else if (connectionCount(userId) > 0) io.emit("presence:update", { userId, online: true });
-  else io.emit("presence:update", { userId, online: false, lastSeen: user.lastSeen?.toISOString() });
+  else if (connectionCount(userId) > 0)
+    io.emit("presence:update", { userId, online: true });
+  else
+    io.emit("presence:update", {
+      userId,
+      online: false,
+      lastSeen: user.lastSeen?.toISOString(),
+    });
 }
 
 export function initSocket(httpServer: HttpServer) {
@@ -56,7 +75,8 @@ export function initSocket(httpServer: HttpServer) {
     if (count === 1) {
       hiddenAmong([userId])
         .then((hidden) => {
-          if (!hidden.has(userId)) io.emit("presence:update", { userId, online: true });
+          if (!hidden.has(userId))
+            io.emit("presence:update", { userId, online: true });
         })
         .catch((err) => console.error("presence announce failed", err));
     }
@@ -64,7 +84,12 @@ export function initSocket(httpServer: HttpServer) {
     // Tell the newcomer who is online right now (minus anyone hiding it). Their own tabs always see them online.
     const online = connectedUserIds();
     hiddenAmong(online)
-      .then((hidden) => socket.emit("presence:list", online.filter((id) => id === userId || !hidden.has(id))))
+      .then((hidden) =>
+        socket.emit(
+          "presence:list",
+          online.filter((id) => id === userId || !hidden.has(id)),
+        ),
+      )
       .catch(() => socket.emit("presence:list", [userId]));
 
     socket.on("typing", async (payload: unknown) => {
@@ -108,8 +133,16 @@ export function initSocket(httpServer: HttpServer) {
         console.error("failed to persist lastSeen", err);
       }
       // Someone hiding their presence never appeared online, so there is nothing to retract.
-      if (!(await hiddenAmong([userId]).catch(() => new Set<string>())).has(userId)) {
-        io.emit("presence:update", { userId, online: false, lastSeen: lastSeen.toISOString() });
+      if (
+        !(await hiddenAmong([userId]).catch(() => new Set<string>())).has(
+          userId,
+        )
+      ) {
+        io.emit("presence:update", {
+          userId,
+          online: false,
+          lastSeen: lastSeen.toISOString(),
+        });
       }
     });
   });

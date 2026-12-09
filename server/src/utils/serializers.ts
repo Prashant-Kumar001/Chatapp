@@ -17,6 +17,7 @@ export const toUserDTO = (u: UserLean) =>
         username: u.username,
         displayName: "Deleted user",
         bio: "",
+        status: "",
         avatarUrl: undefined as string | undefined,
         lastSeen: undefined as string | undefined,
         isPrivate: false,
@@ -27,8 +28,10 @@ export const toUserDTO = (u: UserLean) =>
         username: u.username,
         displayName: u.displayName,
         bio: u.bio ?? "",
+        status: u.status ?? "",
         avatarUrl: u.avatarUrl,
-        lastSeen: u.lastSeen?.toISOString(),
+        // People who hide their last seen simply have none to show.
+        lastSeen: u.hideLastSeen ? undefined : u.lastSeen?.toISOString(),
         isPrivate: Boolean(u.isPrivate),
         deleted: false,
       };
@@ -36,7 +39,9 @@ export const toUserDTO = (u: UserLean) =>
 /** The signed-in user's own account: adds private fields (email) that nobody else gets. */
 export const toSelfDTO = (u: UserLean) => ({
   ...toUserDTO(u),
+  lastSeen: u.lastSeen?.toISOString(),
   email: u.email ?? "",
+  hideLastSeen: Boolean(u.hideLastSeen),
 });
 
 const isNamed = (v: unknown): v is NamedRef =>
@@ -120,6 +125,9 @@ export const toConversationDTO = (
   isGroup: c.isGroup,
   name: c.name,
   admin: c.admin?.toString(),
+  description: c.description ?? "",
+  avatarUrl: c.avatarUrl,
+  onlyAdminsMessage: Boolean(c.onlyAdminsMessage),
   createdBy: c.createdBy.toString(),
   status: c.status ?? "active",
   requester: c.requester?.toString(),
