@@ -23,7 +23,7 @@ import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { errorMessage } from "@/lib/api";
-import { conversationTitle, otherUser } from "@/lib/conversation";
+import { conversationTitle, isGroupAdmin, otherUser } from "@/lib/conversation";
 import type { Conversation, Message } from "@/lib/types";
 import { cn, formatDayLabel, formatLastSeen, sameDay } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
@@ -490,10 +490,10 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
         )}
       </div>
 
-      {conv.isGroup && conv.onlyAdminsMessage && conv.admin !== meId ? (
+      {conv.isGroup && conv.onlyAdminsMessage && !isGroupAdmin(conv, meId) ? (
         <div className="flex items-center justify-center gap-2 border-t bg-card px-4 py-4 text-sm text-muted-foreground">
-          <Megaphone className="h-4 w-4 shrink-0" /> Only the group admin can
-          send messages here.
+          <Megaphone className="h-4 w-4 shrink-0" /> Only group admins can send
+          messages here.
         </div>
       ) : !conv.isGroup &&
         (conv.blockedByMe || otherUser(conv, meId)?.deleted) ? (

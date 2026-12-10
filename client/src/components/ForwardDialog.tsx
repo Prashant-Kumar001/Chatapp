@@ -4,11 +4,22 @@ import { toast } from "sonner";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { errorMessage } from "@/lib/api";
-import { conversationTitle, messageSummary, otherUser } from "@/lib/conversation";
+import {
+  conversationTitle,
+  isGroupAdmin,
+  messageSummary,
+  otherUser,
+} from "@/lib/conversation";
 import type { Conversation, Message } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
@@ -19,7 +30,7 @@ const MAX_TARGETS = 5;
 /** Chats where a copy could actually be posted: not a request, not blocked, not a read-only group. */
 const canForwardTo = (c: Conversation, meId: string) => {
   if (c.status !== "active") return false;
-  if (c.isGroup) return !(c.onlyAdminsMessage && c.admin !== meId);
+  if (c.isGroup) return !(c.onlyAdminsMessage && !isGroupAdmin(c, meId));
   const other = otherUser(c, meId);
   return !c.blockedByMe && !other?.deleted;
 };
@@ -53,7 +64,11 @@ export function ForwardDialog({
 
   const targets = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return conversations.filter((c) => canForwardTo(c, meId) && (!q || conversationTitle(c, meId).toLowerCase().includes(q)));
+    return conversations.filter(
+      (c) =>
+        canForwardTo(c, meId) &&
+        (!q || conversationTitle(c, meId).toLowerCase().includes(q)),
+    );
   }, [conversations, meId, query]);
 
   const toggle = (id: string) =>
@@ -86,7 +101,14 @@ export function ForwardDialog({
       }
       // Keep the dialog open on the chats that failed so the reasons can be read.
       setSelected(failed.map((f) => f.conversationId));
-      setErrors(Object.fromEntries(failed.map((f) => [f.conversationId, f.error ?? "Couldn't forward to this chat"])));
+      setErrors(
+        Object.fromEntries(
+          failed.map((f) => [
+            f.conversationId,
+            f.error ?? "Couldn't forward to this chat",
+          ]),
+        ),
+      );
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -99,7 +121,9 @@ export function ForwardDialog({
       <DialogContent className="gap-3 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Forward message</DialogTitle>
-          <DialogDescription>Choose up to {MAX_TARGETS} chats to send a copy to.</DialogDescription>
+          <DialogDescription>
+            Choose up to {MAX_TARGETS} chats to send a copy to.
+          </DialogDescription>
         </DialogHeader>
 
         {message && (
@@ -122,7 +146,9 @@ export function ForwardDialog({
         <ScrollArea className="h-64 rounded-lg border">
           <ul className="p-1" aria-label="Chats">
             {targets.length === 0 ? (
-              <li className="px-3 py-8 text-center text-sm text-muted-foreground">No chats to forward to.</li>
+              <li className="px-3 py-8 text-center text-sm text-muted-foreground">
+                No chats to forward to.
+              </li>
             ) : (
               targets.map((c) => {
                 const other = c.isGroup ? undefined : otherUser(c, meId);
@@ -136,7 +162,11 @@ export function ForwardDialog({
                         checked && "bg-accent/60",
                       )}
                     >
-                      <Checkbox checked={checked} onCheckedChange={() => toggle(c.id)} aria-label={`Forward to ${title}`} />
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={() => toggle(c.id)}
+                        aria-label={`Forward to ${title}`}
+                      />
                       <UserAvatar
                         id={other?.id ?? c.id}
                         name={title}
@@ -145,8 +175,14 @@ export function ForwardDialog({
                         className="h-9 w-9"
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">{title}</span>
-                        {errors[c.id] && <span className="block truncate text-xs text-destructive">{errors[c.id]}</span>}
+                        <span className="block truncate text-sm font-medium">
+                          {title}
+                        </span>
+                        {errors[c.id] && (
+                          <span className="block truncate text-xs text-destructive">
+                            {errors[c.id]}
+                          </span>
+                        )}
                       </span>
                     </label>
                   </li>
@@ -158,7 +194,9 @@ export function ForwardDialog({
 
         <Button onClick={send} disabled={selected.length === 0 || sending}>
           {sending ? <Loader2 className="animate-spin" /> : <Forward />}
-          {selected.length > 0 ? `Forward to ${selected.length} ${selected.length === 1 ? "chat" : "chats"}` : "Forward"}
+          {selected.length > 0
+            ? `Forward to ${selected.length} ${selected.length === 1 ? "chat" : "chats"}`
+            : "Forward"}
         </Button>
       </DialogContent>
     </Dialog>

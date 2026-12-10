@@ -121,6 +121,8 @@ interface ChatState {
   uploadGroupAvatar: (id: string, file: File) => Promise<void>;
   removeGroupAvatar: (id: string) => Promise<void>;
   addMembers: (id: string, userIds: string[]) => Promise<void>;
+  /** Promote a member to admin, or demote an admin (owner) / step down (yourself). */
+  setAdmin: (id: string, userId: string, admin: boolean) => Promise<void>;
   /** Remove someone (admin) or leave (own id). */
   removeMember: (id: string, userId: string) => Promise<void>;
   resync: () => Promise<void>;
@@ -599,6 +601,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
     get().onConversationUpdated(conv);
   },
 
+  setAdmin: async (id, userId, admin) => {
+    const path = `/conversations/${id}/admins/${userId}`;
+    get().onConversationUpdated(
+      admin
+        ? await api.post<Conversation>(path)
+        : await api.delete<Conversation>(path),
+    );
+  },
+
   uploadGroupAvatar: async (id, file) => {
     const form = new FormData();
     form.append("file", file);
@@ -904,6 +915,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ...c,
               name: patch.name,
               admin: patch.admin,
+              admins: patch.admins ?? [],
               description: patch.description ?? "",
               avatarUrl: patch.avatarUrl, // absent means the photo was removed
               onlyAdminsMessage: Boolean(patch.onlyAdminsMessage),

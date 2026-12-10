@@ -15,6 +15,8 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Shield,
+  ShieldOff,
   UserMinus,
   UserPlus,
   X,
@@ -37,7 +39,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, errorMessage } from "@/lib/api";
 import { useChatPrefs } from "@/lib/chatPrefs";
-import { conversationTitle, otherUser } from "@/lib/conversation";
+import { conversationTitle, isGroupAdmin, otherUser } from "@/lib/conversation";
 import { formatBytes } from "@/lib/format";
 import type { Message, User } from "@/lib/types";
 import { downloadUrl, previewUrl } from "@/lib/upload";
@@ -64,6 +66,7 @@ export function InfoPanel({
   const lastSeenMap = useChatStore((s) => s.lastSeen);
   const renameGroup = useChatStore((s) => s.renameGroup);
   const removeMember = useChatStore((s) => s.removeMember);
+  const setAdmin = useChatStore((s) => s.setAdmin);
   const updateGroup = useChatStore((s) => s.updateGroup);
   const uploadGroupAvatar = useChatStore((s) => s.uploadGroupAvatar);
   const removeGroupAvatar = useChatStore((s) => s.removeGroupAvatar);
@@ -114,7 +117,8 @@ export function InfoPanel({
 
   const title = conversationTitle(conv, meId);
   const other = conv.isGroup ? undefined : otherUser(conv, meId);
-  const isAdmin = conv.isGroup && conv.admin === meId;
+  const isAdmin = isGroupAdmin(conv, meId);
+  const isOwner = conv.isGroup && conv.admin === meId;
   const images = media?.filter((m) => m.attachment?.kind === "image") ?? [];
   const files = media?.filter((m) => m.attachment?.kind === "file") ?? [];
 
@@ -306,12 +310,12 @@ export function InfoPanel({
             <p className="text-xs text-muted-foreground">@{other.username}</p>
           )}
           {other?.status && (
-            <p className="max-w-full break-words rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
+            <p className="max-w-full rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary [overflow-wrap:anywhere]">
               {other.status}
             </p>
           )}
           {other?.bio && (
-            <p className="max-w-full whitespace-pre-wrap break-words rounded-lg bg-secondary/60 px-3 py-2 text-sm">
+            <p className="max-w-full whitespace-pre-wrap rounded-lg bg-secondary/60 px-3 py-2 text-sm [overflow-wrap:anywhere]">
               {other.bio}
             </p>
           )}
@@ -383,7 +387,7 @@ export function InfoPanel({
                   </div>
                 </div>
               ) : conv.description ? (
-                <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
+                <p className="whitespace-pre-wrap break-words text-sm">
                   {conv.description}
                 </p>
               ) : (
@@ -398,7 +402,7 @@ export function InfoPanel({
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-medium">
-                  Only admin can send messages
+                  Only admins can send messages
                 </p>
                 <p className="text-xs text-muted-foreground">
                   Good for announcements. Everyone can still read and react.
@@ -409,7 +413,7 @@ export function InfoPanel({
                   checked={!!conv.onlyAdminsMessage}
                   onCheckedChange={(v) => void toggleAdminOnly(v)}
                   disabled={adminOnlyBusy}
-                  aria-label="Only admin can send messages"
+                  aria-label="Only admins can send messages"
                 />
               ) : (
                 <span
@@ -531,32 +535,84 @@ export function InfoPanel({
                       @{p.username}
                     </p>
                   </div>
-                  {conv.admin === p.id && (
+                  {(conv.admin === p.id || conv.admins?.includes(p.id)) && (
                     <span className="flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                      <Crown className="h-3 w-3" /> Admin
+                      <Crown className="h-3 w-3" />{" "}
+                      {conv.admin === p.id ? "Owner" : "Admin"}
                     </span>
                   )}
-                  {isAdmin && p.id !== meId && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label={`Options for ${p.displayName}`}
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent"
-                        >
-                          <MoreHorizontal className="h-4 w-4" />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          destructive
-                          onSelect={() => setRemoveTarget(p)}
-                        >
-                          <UserMinus /> Remove from group
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
+                  {(() => {
+                    const targetIsOwner = conv.admin === p.id;
+                    const targetIsAdmin = isGroupAdmin(conv, p.id);
+                    const mine = p.id === meId;
+                    // What I may do to this person: admins manage regular members, the owner manages admins,
+                    // and a non-owner admin can step down.
+                    const canPromote = isAdmin && !targetIsAdmin;
+                    const canDemote =
+                      targetIsAdmin && !targetIsOwner && (isOwner || mine);
+                    const canRemove =
+                      isAdmin &&
+                      !mine &&
+                      !targetIsOwner &&
+                      (!targetIsAdmin || isOwner);
+                    if (!canPromote && !canDemote && !canRemove) return null;
+                    return (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label={`Options for ${p.displayName}`}
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent"
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {canPromote && (
+                            <DropdownMenuItem
+                              onSelect={() =>
+                                setAdmin(conv.id, p.id, true).then(
+                                  () =>
+                                    void toast.success(
+                                      `${p.displayName} is now an admin`,
+                                    ),
+                                  (err) => void toast.error(errorMessage(err)),
+                                )
+                              }
+                            >
+                              <Shield /> Make admin
+                            </DropdownMenuItem>
+                          )}
+                          {canDemote && (
+                            <DropdownMenuItem
+                              onSelect={() =>
+                                setAdmin(conv.id, p.id, false).then(
+                                  () =>
+                                    void toast.success(
+                                      mine
+                                        ? "You stepped down as admin"
+                                        : `${p.displayName} is no longer an admin`,
+                                    ),
+                                  (err) => void toast.error(errorMessage(err)),
+                                )
+                              }
+                            >
+                              <ShieldOff />{" "}
+                              {mine ? "Step down as admin" : "Remove as admin"}
+                            </DropdownMenuItem>
+                          )}
+                          {canRemove && (
+                            <DropdownMenuItem
+                              destructive
+                              onSelect={() => setRemoveTarget(p)}
+                            >
+                              <UserMinus /> Remove from group
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    );
+                  })()}
                 </li>
               ))}
             </ul>
@@ -699,8 +755,8 @@ export function InfoPanel({
         onOpenChange={setLeaveOpen}
         title="Leave this group?"
         description={
-          isAdmin && conv.participants.length > 1
-            ? "You're the admin. Another member will take over when you leave. You won't see new messages."
+          isOwner && conv.participants.length > 1
+            ? "You're the group owner. The longest-serving admin (or else another member) takes over when you leave. You won't see new messages."
             : "You won't see new messages from this group anymore."
         }
         confirmLabel="Leave group"

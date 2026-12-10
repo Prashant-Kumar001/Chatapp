@@ -7,7 +7,12 @@ const conversationSchema = new Schema(
     participants: [
       { type: Schema.Types.ObjectId, ref: "User", required: true },
     ],
+    // `admin` is the group owner (creator, or whoever inherited it); `admins` are the extra admins they or other admins promoted.
     admin: { type: Schema.Types.ObjectId, ref: "User" },
+    admins: {
+      type: [{ type: Schema.Types.ObjectId, ref: "User" }],
+      default: [],
+    },
     // Group personalisation: description, photo, and an "only admins can send" announcement mode.
     description: { type: String, trim: true, maxlength: 200, default: "" },
     avatarUrl: { type: String },

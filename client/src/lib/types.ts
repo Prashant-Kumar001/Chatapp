@@ -85,7 +85,10 @@ export interface UploadResult extends Attachment {
 export interface ConversationPatch {
   id: string;
   name?: string;
+  /** The group owner. */
   admin?: string;
+  /** Extra admins the owner or other admins promoted (the owner is not listed here). */
+  admins?: string[];
   description?: string;
   avatarUrl?: string;
   onlyAdminsMessage?: boolean;
@@ -108,7 +111,10 @@ export interface Conversation {
   id: string;
   isGroup: boolean;
   name?: string;
+  /** The group owner. */
   admin?: string;
+  /** Extra admins promoted by the owner or other admins (the owner isn't listed). */
+  admins?: string[];
   /** Groups: short description, photo, and "only admins can send messages" mode. */
   description?: string;
   avatarUrl?: string;

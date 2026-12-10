@@ -30,6 +30,28 @@ export async function blockedIdsOf(userId: string): Promise<Set<string>> {
   return new Set((me?.blocked ?? []).map(String));
 }
 
+/** The owner or any promoted admin of a group. */
+export function isGroupAdmin(
+  conv: { isGroup: boolean; admin?: Types.ObjectId; admins?: Types.ObjectId[] },
+  userId: string,
+) {
+  if (!conv.isGroup) return false;
+  return (
+    conv.admin?.toString() === userId ||
+    (conv.admins ?? []).some((a) => a.toString() === userId)
+  );
+}
+
+/** Who becomes owner when the owner goes: the longest-serving admin, otherwise the longest-standing member. */
+export function nextOwner(
+  conv: { admins?: Types.ObjectId[]; participants: Types.ObjectId[] },
+  leaving: string,
+) {
+  const admins = (conv.admins ?? []).map(String).filter((id) => id !== leaving);
+  const members = conv.participants.map(String).filter((id) => id !== leaving);
+  return admins.find((id) => members.includes(id)) ?? members[0];
+}
+
 /** Loads a conversation (participant ids only) or throws 404 if the user is not a member. */
 export async function assertMember(conversationId: string, userId: string) {
   if (!isObjectId(conversationId))
@@ -39,7 +61,7 @@ export async function assertMember(conversationId: string, userId: string) {
     participants: userId,
   })
     .select(
-      "participants isGroup admin name status requester pinned onlyAdminsMessage avatarRef",
+      "participants isGroup admin admins name status requester pinned onlyAdminsMessage avatarRef",
     )
     .lean<ConversationMembers>();
   if (!conv) throw new HttpError(404, "Conversation not found");
@@ -140,6 +162,7 @@ export async function emitConversationPatch(
     id: conv._id.toString(),
     name: conv.name,
     admin: conv.admin?.toString(),
+    admins: (conv.admins ?? []).map(String),
     description: conv.description ?? "",
     avatarUrl: conv.avatarUrl,
     onlyAdminsMessage: Boolean(conv.onlyAdminsMessage),

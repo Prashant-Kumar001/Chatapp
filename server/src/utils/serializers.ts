@@ -130,6 +130,7 @@ export const toConversationDTO = (
   isGroup: c.isGroup,
   name: c.name,
   admin: c.admin?.toString(),
+  admins: (c.admins ?? []).map(String),
   description: c.description ?? "",
   avatarUrl: c.avatarUrl,
   onlyAdminsMessage: Boolean(c.onlyAdminsMessage),

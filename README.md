@@ -18,7 +18,7 @@ MongoDB · Express · React · Node.js, written end-to-end in TypeScript. UI bui
 - Profiles: photo, bio, display name, optional email; avatars show in lists, chats and group messages
 - Status line ("At work", "Busy"…) and a privacy switch to hide online / last seen
 - Look & feel: accent colour, chat wallpaper (colour + pattern) and light/dark, saved per device
-- Group photo, description and an admin-only "announcement" mode (only the admin can send)
+- Several admins per group (owner + up to 5 promoted admins), plus group photo, description and an admin-only "announcement" mode (only the admin can send)
 - Block / unblock people, with a blocked list in Settings
 - Pinned messages (up to 3 per chat) with a bar above the chat
 - Forward a message (text or attachment) to up to 5 chats at once; copies are labelled "Forwarded"
@@ -83,7 +83,7 @@ Vercel preview deployments have different URLs, so add them to `CLIENT_ORIGIN` i
 
 ## Project layout
 
-```text
+```
 server/src
   index.ts              Express app, middleware, static serving, startup/shutdown
   config.ts             Environment config
@@ -136,6 +136,7 @@ Socket.IO Redis adapter and move the presence map to Redis.
 | GET | `/api/conversations/:id` | One conversation |
 | PATCH | `/api/conversations/:id` | Edit a group `{ name?, description?, onlyAdminsMessage? }` (admin) |
 | POST · DELETE | `/api/conversations/:id/avatar` | Set (multipart `file`, image, max 5 MB) / remove the group photo (admin) |
+| POST · DELETE | `/api/conversations/:id/admins/:userId` | Promote a member (any admin) / demote (owner, or an admin stepping down themselves) → conversation |
 | POST | `/api/conversations/:id/members` | Add members `{ userIds }` (admin) |
 | DELETE | `/api/conversations/:id/members/:userId` | Remove a member (admin) or leave (yourself) |
 | GET | `/api/conversations/:id/messages?before=&after=&around=&limit=` | Paginated history / window around a message |
@@ -200,7 +201,7 @@ shared `onboarding@resend.dev` sender only delivers to your own account email un
 - **Look** (*Settings -> Look*): six accent colours, five wallpaper colours and four patterns (dots, grid, lines, plain), with a
   live preview. Stored in the browser (`localStorage`) and applied through `data-accent` / `data-tone` / `data-pattern`
   attributes read by `index.css`, so it is per device and costs nothing on the server.
-- **Groups**: the admin can set a photo and a 200-character description and turn on *Only admin can send messages*.
+- **Groups**: admins can set a photo and a 200-character description and turn on *Only admins can send messages*.
   Members still read and react. Each change posts a small notice in the chat. When the admin leaves, the new admin keeps
   those settings.
 
@@ -216,6 +217,14 @@ shared `onboarding@resend.dev` sender only delivers to your own account email un
 - **Pinned / archived chats** live on the user (`pinnedChats`, `archivedChats`), so they follow you across devices. Archiving
   unpins and pinning unarchives. Archived chats stay out of the main list (search still finds them) and remain archived when
   new messages arrive.
+
+### Group admins
+
+`admin` on a conversation is the **owner** (the creator, or whoever inherited the group); `admins` lists the extra admins
+(max 5). Owner and admins can edit the group, add members, remove regular members and send in admin-only mode. Any admin
+can promote a member; only the owner can demote or remove another admin, and nobody can remove the owner. An admin can step
+down on their own. When the owner leaves (or deletes their account) ownership passes to the longest-serving admin, otherwise
+the longest-standing member, and a notice is posted. Existing groups keep working unchanged: they simply have no extra admins.
 
 ### Uploads
 

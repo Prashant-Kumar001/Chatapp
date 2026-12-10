@@ -294,20 +294,39 @@ router.delete(
 
     // Leave every group (handing over admin) so nobody is stuck with a ghost member who can't act.
     const groups = await Conversation.find({ isGroup: true, participants: me })
-      .select("participants admin")
+      .select("participants admin admins")
       .lean<
         {
           _id: { toString(): string };
           participants: { toString(): string }[];
           admin?: { toString(): string };
+          admins?: { toString(): string }[];
         }[]
       >();
     for (const g of groups) {
       const remaining = g.participants.map(String).filter((id) => id !== me);
-      const update: Record<string, unknown> = { $pull: { participants: me } };
-      if (g.admin?.toString() === me)
-        update.$set = { admin: remaining[0] ?? null };
+      const update: Record<string, unknown> = {
+        $pull: { participants: me, admins: me },
+      };
+      if (g.admin?.toString() === me) {
+        // Ownership goes to the longest-serving admin who's left, otherwise the longest-standing member.
+        const heir =
+          (g.admins ?? []).map(String).find((id) => remaining.includes(id)) ??
+          remaining[0] ??
+          null;
+        update.$set = { admin: heir };
+      }
       await Conversation.updateOne({ _id: g._id }, update);
+      if (
+        g.admin?.toString() === me &&
+        update.$set &&
+        (update.$set as { admin: string | null }).admin
+      ) {
+        await Conversation.updateOne(
+          { _id: g._id },
+          { $pull: { admins: (update.$set as { admin: string }).admin } },
+        );
+      }
       await emitConversationPatch(g._id.toString(), remaining);
     }
 

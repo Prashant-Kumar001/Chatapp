@@ -29,6 +29,8 @@ import {
   emitSelfUpdated,
   getUnreadCounts,
   getUnreadMentionCounts,
+  isGroupAdmin,
+  nextOwner,
 } from "../utils/conversations";
 import {
   HttpError,
@@ -101,8 +103,8 @@ const MAX_GROUP_SIZE = 50;
 /** Group-only actions that need the caller to be the admin. */
 function assertGroupAdmin(conv: ConversationMembers, userId: string) {
   if (!conv.isGroup) throw new HttpError(400, "This only works in group chats");
-  if (conv.admin?.toString() !== userId)
-    throw new HttpError(403, "Only the group admin can do that");
+  if (!isGroupAdmin(conv, userId))
+    throw new HttpError(403, "Only group admins can do that");
 }
 
 /* -------------------------------- messages -------------------------------- */
@@ -367,6 +369,72 @@ router.patch(
   }),
 );
 
+const MAX_EXTRA_ADMINS = 5;
+
+// Any admin can promote a member.
+router.post(
+  "/:id/admins/:userId",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+    assertGroupAdmin(conv, me);
+    const target = param(req.params.userId);
+    if (!isObjectId(target) || !ids(conv).includes(target))
+      throw new HttpError(404, "That person isn't in this group");
+    if (isGroupAdmin(conv, target))
+      throw new HttpError(400, "They're already an admin");
+    if ((conv.admins ?? []).length >= MAX_EXTRA_ADMINS) {
+      throw new HttpError(
+        400,
+        `A group can have up to ${MAX_EXTRA_ADMINS} admins besides its owner`,
+      );
+    }
+    await Conversation.updateOne(
+      { _id: conv._id },
+      { $addToSet: { admins: target } },
+    );
+    await emitConversationPatch(conv._id.toString(), ids(conv));
+    await postSystemMessage(
+      conv._id,
+      me,
+      `made ${await displayNameOf(target)} an admin`,
+      ids(conv),
+    );
+    res.json(await buildConversationDTO(conv._id.toString(), me));
+  }),
+);
+
+// The owner can demote anyone; any other admin can only step down themselves.
+router.delete(
+  "/:id/admins/:userId",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+    assertGroupAdmin(conv, me);
+    const target = param(req.params.userId);
+    if (conv.admin?.toString() === target)
+      throw new HttpError(400, "The group owner always stays an admin");
+    if (!(conv.admins ?? []).some((a) => a.toString() === target))
+      throw new HttpError(400, "They aren't an admin");
+    if (target !== me && conv.admin?.toString() !== me)
+      throw new HttpError(403, "Only the group owner can remove another admin");
+    await Conversation.updateOne(
+      { _id: conv._id },
+      { $pull: { admins: target } },
+    );
+    await emitConversationPatch(conv._id.toString(), ids(conv));
+    await postSystemMessage(
+      conv._id,
+      me,
+      target === me
+        ? "stepped down as admin"
+        : `removed ${await displayNameOf(target)} as admin`,
+      ids(conv),
+    );
+    res.json(await buildConversationDTO(conv._id.toString(), me));
+  }),
+);
+
 router.post(
   "/:id/avatar",
   groupAvatarUpload.single("file"),
@@ -498,7 +566,15 @@ router.delete(
       throw new HttpError(400, "This only works in group chats");
     if (!isObjectId(target) || !ids(conv).includes(target))
       throw new HttpError(404, "That person isn't in this group");
-    if (target !== me) assertGroupAdmin(conv, me);
+    if (target !== me) {
+      assertGroupAdmin(conv, me);
+      // The owner can't be removed, and only the owner can remove another admin (demote them first otherwise).
+      if (conv.admin?.toString() === target)
+        throw new HttpError(403, "The group owner can't be removed");
+      if (isGroupAdmin(conv, target) && conv.admin?.toString() !== me) {
+        throw new HttpError(403, "Only the group owner can remove an admin");
+      }
+    }
 
     const remaining = ids(conv).filter((id) => id !== target);
     const targetName = target === me ? "" : await displayNameOf(target);
@@ -511,10 +587,22 @@ router.delete(
       return;
     }
 
-    const update: Record<string, unknown> = { $pull: { participants: target } };
-    if (conv.admin?.toString() === target)
-      update.$set = { admin: remaining[0] }; // hand over the keys
+    const update: Record<string, unknown> = {
+      $pull: { participants: target, admins: target },
+    };
+    let heir: string | undefined;
+    if (conv.admin?.toString() === target) {
+      // Hand over the keys: the longest-serving admin, otherwise the longest-standing member.
+      heir = nextOwner(conv, target);
+      update.$set = { admin: heir };
+    }
     await Conversation.updateOne({ _id: conv._id }, update);
+    // The heir is owner now, not an extra admin (separate update: `$pull` with `$in` isn't portable).
+    if (heir)
+      await Conversation.updateOne(
+        { _id: conv._id },
+        { $pull: { admins: heir } },
+      );
 
     await postSystemMessage(
       conv._id,
@@ -522,6 +610,13 @@ router.delete(
       target === me ? "left the group" : `removed ${targetName}`,
       remaining,
     );
+    if (heir)
+      await postSystemMessage(
+        conv._id,
+        me,
+        `made ${await displayNameOf(heir)} the group owner`,
+        remaining,
+      );
     emitToUsers([target], "conversation:removed", { id: conv._id.toString() });
     await emitConversationPatch(conv._id.toString(), remaining);
     res.json({ ok: true });
@@ -685,14 +780,10 @@ router.post(
     const { content, replyTo, attachmentId } = sendSchema.parse(req.body);
 
     await assertDirectChatOpen(me, conv);
-    if (
-      conv.isGroup &&
-      conv.onlyAdminsMessage &&
-      conv.admin?.toString() !== me
-    ) {
+    if (conv.isGroup && conv.onlyAdminsMessage && !isGroupAdmin(conv, me)) {
       throw new HttpError(
         403,
-        "Only the group admin can send messages in this group",
+        "Only group admins can send messages in this group",
       );
     }
     if (conv.status === "declined")
@@ -1080,11 +1171,11 @@ router.post(
         if (
           target.isGroup &&
           target.onlyAdminsMessage &&
-          target.admin?.toString() !== me
+          !isGroupAdmin(target, me)
         ) {
           throw new HttpError(
             403,
-            "Only the group admin can send messages in this group",
+            "Only group admins can send messages in this group",
           );
         }
         if (target.status === "pending" || target.status === "declined") {

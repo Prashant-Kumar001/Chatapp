@@ -4,6 +4,12 @@ export function otherUser(conv: Conversation, meId: string): User | undefined {
   return conv.participants.find((p) => p.id !== meId);
 }
 
+/** The group owner or any promoted admin. */
+export const isGroupAdmin = (
+  c: Pick<Conversation, "isGroup" | "admin" | "admins">,
+  userId: string,
+) => c.isGroup && (c.admin === userId || !!c.admins?.includes(userId));
+
 /** A request someone sent me: still pending, or declined by me (I can still accept it later). */
 export const isIncomingRequest = (c: Conversation, meId: string) =>
   !c.isGroup &&

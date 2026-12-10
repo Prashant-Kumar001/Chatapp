@@ -100,6 +100,7 @@ export interface ConversationLean {
   isGroup: boolean;
   name?: string;
   admin?: Types.ObjectId;
+  admins?: Types.ObjectId[];
   description?: string;
   avatarUrl?: string;
   avatarRef?: {
@@ -124,6 +125,7 @@ export interface ConversationMembers {
   isGroup: boolean;
   name?: string;
   admin?: Types.ObjectId;
+  admins?: Types.ObjectId[];
   onlyAdminsMessage?: boolean;
   avatarRef?: {
     storage?: "local" | "cloudinary";
