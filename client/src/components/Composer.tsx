@@ -503,7 +503,7 @@ export const Composer = forwardRef<
                   ? "Introduce yourself…"
                   : "Write a message…"
             }
-            className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+            className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent px-2 py-2 text-base shadow-none sm:text-sm focus-visible:ring-0 focus-visible:ring-offset-0"
             onChange={(e) => onChange(e.target.value, e.target.selectionStart)}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onPaste={(e) => {

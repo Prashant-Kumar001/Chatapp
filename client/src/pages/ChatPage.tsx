@@ -115,7 +115,7 @@ export function ChatPage() {
   const closeInfo = () => setInfoOpen(false);
 
   return (
-    <div className="flex h-[100dvh] overflow-hidden">
+    <div className="flex h-[100dvh] overflow-hidden pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
       <Rail onNewChat={() => setNewChatOpen(true)} />
 
       <aside

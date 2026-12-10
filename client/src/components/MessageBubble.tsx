@@ -15,7 +15,7 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
-import { memo, useMemo } from "react";
+import { memo, useMemo, useRef, useState, type TouchEvent } from "react";
 import { AudioPlayer } from "@/components/AudioPlayer";
 import { toast } from "sonner";
 import { ReactionPopover } from "@/components/ReactionPopover";
@@ -259,7 +259,7 @@ function QuotedReply({
       >
         {who}
       </span>
-      <span className="line-clamp-2 break-words text-xs opacity-85">
+      <span className="line-clamp-2 text-xs opacity-85 [overflow-wrap:anywhere]">
         {text}
       </span>
     </button>
@@ -292,6 +292,31 @@ function MessageBubbleImpl({
   onReport,
   onOpenImage,
 }: Props) {
+  // Touch screens have no hover toolbar: long-press a message to open its menu instead.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const pressTimer = useRef<number | null>(null);
+  const pressStart = useRef<{ x: number; y: number } | null>(null);
+  const cancelPress = () => {
+    if (pressTimer.current) window.clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+  };
+  const onTouchStart = (e: TouchEvent) => {
+    if (message.deleted) return;
+    const t = e.touches[0];
+    pressStart.current = { x: t.clientX, y: t.clientY };
+    cancelPress();
+    pressTimer.current = window.setTimeout(() => {
+      pressTimer.current = null;
+      navigator.vibrate?.(10);
+      setMenuOpen(true);
+    }, 450);
+  };
+  const onTouchMove = (e: TouchEvent) => {
+    const s = pressStart.current;
+    const t = e.touches[0];
+    if (s && Math.hypot(t.clientX - s.x, t.clientY - s.y) > 10) cancelPress(); // the user is scrolling
+  };
+
   // lower-cased username -> user id, for the people this message really mentioned
   const mentionMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -331,8 +356,12 @@ function MessageBubbleImpl({
   return (
     <div
       id={`msg-${message.id}`}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={cancelPress}
+      onTouchCancel={cancelPress}
       className={cn(
-        "group flex items-end gap-2",
+        "group relative flex items-end gap-2 [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]",
         mine ? "flex-row-reverse" : "flex-row",
         startsCluster ? "mt-3" : "mt-0.5",
         fresh && "animate-in fade-in slide-in-from-bottom-1 duration-200",
@@ -353,7 +382,7 @@ function MessageBubbleImpl({
 
       <div
         className={cn(
-          "flex max-w-[78%] flex-col sm:max-w-[68%]",
+          "flex max-w-[86%] flex-col sm:max-w-[68%]",
           mine ? "items-end" : "items-start",
         )}
       >
@@ -415,7 +444,7 @@ function MessageBubbleImpl({
               {message.content && (
                 <p
                   className={cn(
-                    "whitespace-pre-wrap break-words",
+                    "whitespace-pre-wrap [overflow-wrap:anywhere]",
                     message.attachment && "mt-1.5",
                     hasImage && "px-1.5",
                   )}
@@ -491,7 +520,16 @@ function MessageBubbleImpl({
       </div>
 
       {!message.deleted && (
-        <div className="flex items-center gap-0.5 self-center rounded-full border bg-card p-0.5 opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
+        <div
+          className={cn(
+            "flex items-center gap-0.5 self-center rounded-full border bg-card p-0.5 opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100",
+            // On touch screens the toolbar takes no space and is invisible: it only anchors the long-press menu.
+            "[@media(hover:none)]:pointer-events-none [@media(hover:none)]:absolute [@media(hover:none)]:top-1/2 [@media(hover:none)]:!opacity-0",
+            mine
+              ? "[@media(hover:none)]:right-4"
+              : "[@media(hover:none)]:left-12",
+          )}
+        >
           <ReactionPopover onPick={(e) => onReact(message, e)}>
             <button
               type="button"
@@ -511,7 +549,7 @@ function MessageBubbleImpl({
           >
             <Reply className="h-4 w-4" />
           </button>
-          <DropdownMenu>
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
@@ -524,7 +562,7 @@ function MessageBubbleImpl({
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align={mine ? "end" : "start"}
-              className="w-44"
+              className="w-44 [@media(hover:none)]:w-64"
             >
               {/* Touch devices hide the toolbar buttons above, so the menu carries them. */}
               <div className="hidden justify-between px-1 pb-1 [@media(hover:none)]:flex">
