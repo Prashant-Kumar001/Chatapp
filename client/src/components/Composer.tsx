@@ -1,6 +1,7 @@
 import {
   FileText,
   Loader2,
+  Mic,
   Paperclip,
   Pencil,
   Reply,
@@ -28,6 +29,7 @@ import {
 } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/UserAvatar";
+import { VoiceRecorder, canRecordVoice } from "@/components/VoiceRecorder";
 import { errorMessage } from "@/lib/api";
 import { messageSummary } from "@/lib/conversation";
 import { formatBytes } from "@/lib/format";
@@ -77,6 +79,7 @@ export const Composer = forwardRef<
   const [pending, setPending] = useState<Pending[]>([]);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
   // @mention picker (groups only)
   const members = useChatStore((s) => {
     const c = s.conversations.find((x) => x.id === conversationId);
@@ -355,6 +358,24 @@ export const Composer = forwardRef<
     }
   };
 
+  const sendVoice = async (blob: Blob, seconds: number) => {
+    const reply = replyTo;
+    try {
+      const file = new File([blob], "voice", { type: blob.type });
+      const uploaded = await uploadFile(file, () => undefined, seconds).promise;
+      await sendMessage(conversationId, {
+        content: "",
+        replyTo: reply?.id ?? null,
+        attachmentId: uploaded.id,
+      });
+      setReplyTo(null);
+      setRecording(false);
+    } catch (err) {
+      toast.error(errorMessage(err));
+      throw err;
+    }
+  };
+
   const contextBar = editing ? (
     <ContextBar
       icon={<Pencil className="h-4 w-4" />}
@@ -429,138 +450,162 @@ export const Composer = forwardRef<
         </ul>
       )}
 
-      <form
-        className="flex items-end gap-1 rounded-3xl border bg-secondary/60 p-1.5 transition-shadow focus-within:border-primary/40 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.15)]"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void send();
-        }}
-      >
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          hidden
-          data-testid="file-input"
-          onChange={(e) => {
-            addFiles([...(e.target.files ?? [])]);
-            e.target.value = "";
-          }}
+      {recording ? (
+        <VoiceRecorder
+          onDone={sendVoice}
+          onCancel={() => setRecording(false)}
         />
-        {!intro && (
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            className="h-9 w-9 shrink-0 rounded-full text-muted-foreground"
-            aria-label="Attach files"
-            title="Attach files"
-            disabled={!!editing}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <Paperclip />
-          </Button>
-        )}
-
-        <Textarea
-          ref={inputRef}
-          value={text}
-          rows={1}
-          maxLength={limit}
-          autoFocus
-          aria-label="Message"
-          placeholder={
-            editing
-              ? "Edit your message…"
-              : intro
-                ? "Introduce yourself…"
-                : "Write a message…"
-          }
-          className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
-          onChange={(e) => onChange(e.target.value, e.target.selectionStart)}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-          onPaste={(e) => {
-            const files = [...e.clipboardData.files];
-            if (files.length > 0) {
-              e.preventDefault();
-              addFiles(files);
-            }
+      ) : (
+        <form
+          className="flex items-end gap-1 rounded-3xl border bg-secondary/60 p-1.5 transition-shadow focus-within:border-primary/40 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.15)]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
           }}
-          onKeyDown={(e) => {
-            if (pickerOpen && !e.nativeEvent.isComposing) {
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                const n = mentionMatches.length;
-                setMentionIdx(
-                  (activeMention + (e.key === "ArrowDown" ? 1 : n - 1)) % n,
-                );
-                return;
-              }
-              if (e.key === "Enter" || e.key === "Tab") {
-                e.preventDefault();
-                pickMention(mentionMatches[activeMention]!.username);
-                return;
-              }
-              if (e.key === "Escape") {
-                e.preventDefault();
-                setMentionClosed(true);
-                return;
-              }
-            }
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing
-            ) {
-              e.preventDefault();
-              void send();
-            } else if (e.key === "Escape" && (editing || replyTo)) {
-              e.preventDefault();
-              cancelContext();
-            }
-          }}
-        />
-
-        <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
-          <PopoverTrigger asChild>
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            hidden
+            data-testid="file-input"
+            onChange={(e) => {
+              addFiles([...(e.target.files ?? [])]);
+              e.target.value = "";
+            }}
+          />
+          {!intro && (
             <Button
               type="button"
               size="icon"
               variant="ghost"
               className="h-9 w-9 shrink-0 rounded-full text-muted-foreground"
-              aria-label="Insert emoji"
-              title="Emoji"
+              aria-label="Attach files"
+              title="Attach files"
+              disabled={!!editing}
+              onClick={() => fileInputRef.current?.click()}
             >
-              <Smile />
+              <Paperclip />
             </Button>
-          </PopoverTrigger>
-          <PopoverContent
-            side="top"
-            align="end"
-            className="p-3"
-            onCloseAutoFocus={(e) => e.preventDefault()}
-          >
-            <EmojiPicker onPick={insertEmoji} />
-          </PopoverContent>
-        </Popover>
+          )}
 
-        <Button
-          type="submit"
-          size="icon"
-          className={cn(
-            "h-9 w-9 shrink-0 rounded-full",
-            editing && "bg-emerald-600 hover:bg-emerald-600/90",
-          )}
-          disabled={!canSend}
-          aria-label={editing ? "Save edit" : "Send message"}
-        >
-          {busy || uploading ? (
-            <Loader2 className="animate-spin" />
+          <Textarea
+            ref={inputRef}
+            value={text}
+            rows={1}
+            maxLength={limit}
+            autoFocus
+            aria-label="Message"
+            placeholder={
+              editing
+                ? "Edit your message…"
+                : intro
+                  ? "Introduce yourself…"
+                  : "Write a message…"
+            }
+            className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+            onChange={(e) => onChange(e.target.value, e.target.selectionStart)}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onPaste={(e) => {
+              const files = [...e.clipboardData.files];
+              if (files.length > 0) {
+                e.preventDefault();
+                addFiles(files);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (pickerOpen && !e.nativeEvent.isComposing) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const n = mentionMatches.length;
+                  setMentionIdx(
+                    (activeMention + (e.key === "ArrowDown" ? 1 : n - 1)) % n,
+                  );
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  pickMention(mentionMatches[activeMention]!.username);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setMentionClosed(true);
+                  return;
+                }
+              }
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                void send();
+              } else if (e.key === "Escape" && (editing || replyTo)) {
+                e.preventDefault();
+                cancelContext();
+              }
+            }}
+          />
+
+          <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-9 w-9 shrink-0 rounded-full text-muted-foreground"
+                aria-label="Insert emoji"
+                title="Emoji"
+              >
+                <Smile />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent
+              side="top"
+              align="end"
+              className="p-3"
+              onCloseAutoFocus={(e) => e.preventDefault()}
+            >
+              <EmojiPicker onPick={insertEmoji} />
+            </PopoverContent>
+          </Popover>
+
+          {!editing &&
+          !intro &&
+          text.trim().length === 0 &&
+          pending.length === 0 &&
+          canRecordVoice() ? (
+            <Button
+              type="button"
+              size="icon"
+              className="h-9 w-9 shrink-0 rounded-full"
+              aria-label="Record voice message"
+              title="Record a voice message"
+              onClick={() => setRecording(true)}
+            >
+              <Mic />
+            </Button>
           ) : (
-            <SendHorizontal />
+            <Button
+              type="submit"
+              size="icon"
+              className={cn(
+                "h-9 w-9 shrink-0 rounded-full",
+                editing && "bg-emerald-600 hover:bg-emerald-600/90",
+              )}
+              disabled={!canSend}
+              aria-label={editing ? "Save edit" : "Send message"}
+            >
+              {busy || uploading ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <SendHorizontal />
+              )}
+            </Button>
           )}
-        </Button>
-      </form>
+        </form>
+      )}
     </div>
   );
 });

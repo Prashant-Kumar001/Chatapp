@@ -7,7 +7,8 @@ const attachmentSchema = new Schema(
     name: { type: String, required: true },
     size: { type: Number, required: true },
     mime: { type: String, required: true },
-    kind: { type: String, enum: ["image", "file"], required: true },
+    kind: { type: String, enum: ["image", "file", "audio"], required: true },
+    duration: { type: Number }, // seconds, voice messages only
   },
   { _id: false },
 );
@@ -22,7 +23,11 @@ const reactionSchema = new Schema(
 
 const messageSchema = new Schema(
   {
-    conversation: { type: Schema.Types.ObjectId, ref: "Conversation", required: true },
+    conversation: {
+      type: Schema.Types.ObjectId,
+      ref: "Conversation",
+      required: true,
+    },
     sender: { type: Schema.Types.ObjectId, ref: "User", required: true },
     // Blanked out when the message is deleted; length is validated at the API layer.
     content: { type: String, default: "", maxlength: 4000 },

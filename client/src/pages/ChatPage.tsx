@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/sheet";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { errorMessage } from "@/lib/api";
+import { syncPushSubscription } from "@/lib/push";
 import { connectSocket, disconnectSocket } from "@/lib/socket";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
@@ -70,6 +71,11 @@ export function ChatPage() {
     if (status === "ready" && activeId && !activeExists)
       navigate("/", { replace: true });
   }, [status, activeId, activeExists, navigate]);
+
+  // Keep this device's push subscription registered with the server (no-op unless the user turned it on).
+  useEffect(() => {
+    void syncPushSubscription();
+  }, []);
 
   // Clicking a desktop notification brings the window forward and opens that chat.
   useEffect(() => {

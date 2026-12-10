@@ -13,10 +13,15 @@ export interface UploadHandle {
 export function uploadFile(
   file: File,
   onProgress: (fraction: number) => void,
+  /** Send as a voice note (verified audio only) of this many seconds. */
+  voiceSeconds?: number,
 ): UploadHandle {
   const xhr = new XMLHttpRequest();
   const promise = new Promise<UploadResult>((resolve, reject) => {
-    xhr.open("POST", `${SERVER_URL}/api/uploads`);
+    xhr.open(
+      "POST",
+      `${SERVER_URL}/api/uploads${voiceSeconds === undefined ? "" : "/voice"}`,
+    );
     const token = getToken();
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.upload.onprogress = (e) => {
@@ -46,6 +51,8 @@ export function uploadFile(
     xhr.onabort = () => reject(new Error("Upload cancelled"));
     const body = new FormData();
     body.append("file", file);
+    if (voiceSeconds !== undefined)
+      body.append("duration", String(Math.round(voiceSeconds)));
     xhr.send(body);
   });
   return { promise, abort: () => xhr.abort() };

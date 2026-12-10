@@ -18,6 +18,7 @@ import { PinnedBar } from "@/components/PinnedBar";
 import { Composer, type ComposerHandle } from "@/components/Composer";
 import { IntroHint, RequestBar } from "@/components/RequestBar";
 import { ForwardDialog } from "@/components/ForwardDialog";
+import { ReportDialog } from "@/components/ReportDialog";
 import { MessageBubble } from "@/components/MessageBubble";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
@@ -79,6 +80,7 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
   const [nearBottom, setNearBottom] = useState(true);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [forwarding, setForwarding] = useState<Message | null>(null);
+  const [reporting, setReporting] = useState<Message | null>(null);
 
   const hasConv = !!conv;
   const items = thread?.items;
@@ -220,6 +222,7 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
     [toggleStar, conversationId],
   );
   const onForward = useCallback((m: Message) => setForwarding(m), []);
+  const onReport = useCallback((m: Message) => setReporting(m), []);
   const usernameOf = useCallback(
     (id: string) =>
       useChatStore
@@ -458,6 +461,7 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
                     onPin={onPin}
                     onStar={onStar}
                     onForward={onForward}
+                    onReport={onReport}
                     onOpenImage={openImage}
                   />
                 ),
@@ -517,6 +521,15 @@ export function ChatWindow({ conversationId, infoOpen, onToggleInfo }: Props) {
         </>
       )}
 
+      {reporting && (
+        <ReportDialog
+          open
+          onOpenChange={(o) => !o && setReporting(null)}
+          userId={reporting.sender}
+          userName={nameOf(reporting.sender)}
+          messageId={reporting.id}
+        />
+      )}
       <ForwardDialog
         message={forwarding}
         fromId={conversationId}

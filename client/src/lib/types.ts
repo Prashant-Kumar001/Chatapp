@@ -15,6 +15,8 @@ export interface User {
   email?: string;
   /** Only present on your own account: hide my online / last-seen from others. */
   hideLastSeen?: boolean;
+  /** Only present on your own account: you may review user reports (ADMIN_USERNAMES on the server). */
+  isSiteAdmin?: boolean;
   /** Only present on your own account: chats I pinned to the top (max 3) and archived. */
   pinnedChats?: string[];
   archivedChats?: string[];
@@ -30,7 +32,9 @@ export interface Attachment {
   name: string;
   size: number;
   mime: string;
-  kind: "image" | "file";
+  kind: "image" | "file" | "audio";
+  /** Voice messages: length in seconds. */
+  duration?: number | null;
 }
 
 /** Snapshot of the message being replied to. */
@@ -40,7 +44,7 @@ export interface ReplyRef {
   senderName?: string;
   content: string;
   deleted: boolean;
-  attachmentKind: "image" | "file" | null;
+  attachmentKind: "image" | "file" | "audio" | null;
 }
 
 export interface Message {
@@ -100,7 +104,7 @@ export interface PinPreview {
   messageId: string;
   content: string;
   senderName: string;
-  attachmentKind: "image" | "file" | null;
+  attachmentKind: "image" | "file" | "audio" | null;
   pinnedBy: string;
   pinnedAt: string;
 }
@@ -119,6 +123,8 @@ export interface Conversation {
   description?: string;
   avatarUrl?: string;
   onlyAdminsMessage?: boolean;
+  /** Groups, admins only: the invite link code (null = no active link). */
+  inviteCode?: string | null;
   createdBy: string;
   /** 1:1 chats with a private account start "pending" until the other person accepts. */
   status: ConversationStatus;

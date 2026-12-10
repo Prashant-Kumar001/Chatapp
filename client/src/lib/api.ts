@@ -69,6 +69,7 @@ export const api = {
   post: <T>(path: string, body?: unknown) =>
     request<T>("POST", path, body ?? {}),
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
+  put: <T>(path: string, body: unknown) => request<T>("PUT", path, body),
   delete: <T>(path: string, body?: unknown) => request<T>("DELETE", path, body),
   /** Multipart upload (the browser sets the boundary header itself). */
   upload: <T>(path: string, form: FormData) => request<T>("POST", path, form),

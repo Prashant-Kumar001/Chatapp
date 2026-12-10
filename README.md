@@ -32,6 +32,11 @@ MongoDB · Express · React · Node.js, written end-to-end in TypeScript. UI bui
 - Resyncs automatically after a dropped connection
 - Search people, filter conversations, dark mode, mobile-friendly layout
 - Deep links: `/c/<conversationId>` survives a refresh
+- Voice messages (record in the composer, play with seek and 1x/1.5x/2x speed)
+- Message search across all your chats (Ctrl/Cmd+K), jumps to the message
+- Group invite links (`/join/<code>`) that admins can create, reset or turn off
+- Report a user or a message; moderators review them at `/admin/reports`
+- Installable app (PWA) and push notifications when the app is closed
 
 ## Quick start
 
@@ -83,8 +88,7 @@ Vercel preview deployments have different URLs, so add them to `CLIENT_ORIGIN` i
 
 ## Project layout
 
-```
-server/src
+```server/src
   index.ts              Express app, middleware, static serving, startup/shutdown
   config.ts             Environment config
   models/               Mongoose models: User, Conversation, Message, Upload
@@ -225,6 +229,25 @@ shared `onboarding@resend.dev` sender only delivers to your own account email un
 can promote a member; only the owner can demote or remove another admin, and nobody can remove the owner. An admin can step
 down on their own. When the owner leaves (or deletes their account) ownership passes to the longest-serving admin, otherwise
 the longest-standing member, and a notice is posted. Existing groups keep working unchanged: they simply have no extra admins.
+
+### Voice, search, invites, reports and push
+
+| Endpoint | What it does |
+| --- | --- |
+| `POST /api/uploads/voice` | Voice note (`file` + `duration`), webm/ogg/m4a/mp3/wav, 5 MB, max 10 min. Then send it with `attachmentId`. |
+| `GET /api/search?q=&conversation=` | Case-insensitive search of messages in chats you're in (2 to 100 chars, newest first, max 30). |
+| `POST/DELETE /api/conversations/:id/invite` | Admins create/reset or switch off the invite link. The code is only sent to admins. |
+| `GET /api/conversations/invite/:code` | Public face of the group (name, photo, member count) for the join page. |
+| `POST /api/conversations/invite/:code/join` | Join through the link (max 50 members, posts a notice). |
+| `POST /api/reports` | `{ userId, messageId?, reason, details? }`. A snapshot of the message is stored. |
+| `GET/PATCH /api/reports` | Moderators only (usernames in `ADMIN_USERNAMES`): list by status, mark actioned/dismissed. |
+| `GET /api/push/key`, `POST/DELETE /api/push/subscribe`, `PUT /api/push/muted` | Web push for this device. |
+
+**Push setup.** Generate keys once with `npx web-push generate-vapid-keys`, then set `VAPID_PUBLIC_KEY`,
+`VAPID_PRIVATE_KEY` (and optionally `VAPID_SUBJECT`, e.g. `mailto:you@example.com`) on the server. Without them the
+Settings toggle says push isn't set up and everything else keeps working. Push needs HTTPS; on iPhone it only works
+after "Add to Home Screen". Users who are connected, who muted a chat, or who haven't accepted a chat request get no push.
+Set `ADMIN_USERNAMES=alice,bob` to give those accounts the "User reports" page.
 
 ### Uploads
 

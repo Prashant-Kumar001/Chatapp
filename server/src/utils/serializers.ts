@@ -1,3 +1,4 @@
+import { config } from "../config";
 import type { Types } from "mongoose";
 import type {
   AttachmentLean,
@@ -42,6 +43,8 @@ export const toSelfDTO = (u: UserLean) => ({
   lastSeen: u.lastSeen?.toISOString(),
   email: u.email ?? "",
   hideLastSeen: Boolean(u.hideLastSeen),
+  // Can open the report review queue (set with ADMIN_USERNAMES on the server).
+  isSiteAdmin: config.adminUsernames.includes(u.username.toLowerCase()),
   pinnedChats: (u.pinnedChats ?? []).map((id) => id.toString()),
   archivedChats: (u.archivedChats ?? []).map((id) => id.toString()),
 });
@@ -55,7 +58,14 @@ const refName = (v: Types.ObjectId | NamedRef) =>
 
 const toAttachmentDTO = (a?: AttachmentLean | null) =>
   a
-    ? { url: a.url, name: a.name, size: a.size, mime: a.mime, kind: a.kind }
+    ? {
+        url: a.url,
+        name: a.name,
+        size: a.size,
+        mime: a.mime,
+        kind: a.kind,
+        duration: a.duration ?? null,
+      }
     : null;
 
 function groupReactions(list: { emoji: string; user: Types.ObjectId }[] = []) {
@@ -134,6 +144,13 @@ export const toConversationDTO = (
   description: c.description ?? "",
   avatarUrl: c.avatarUrl,
   onlyAdminsMessage: Boolean(c.onlyAdminsMessage),
+  // Only admins are given the invite link (members could otherwise share it around).
+  inviteCode:
+    c.isGroup &&
+    (c.admin?.toString() === meId ||
+      (c.admins ?? []).some((a) => a.toString() === meId))
+      ? (c.inviteCode ?? null)
+      : undefined,
   createdBy: c.createdBy.toString(),
   status: c.status ?? "active",
   requester: c.requester?.toString(),

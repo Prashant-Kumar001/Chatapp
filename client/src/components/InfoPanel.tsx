@@ -9,6 +9,8 @@ import {
   Crown,
   Download,
   FileText,
+  Flag,
+  Link2,
   Loader2,
   LogOut,
   MoreHorizontal,
@@ -25,6 +27,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AddMembersDialog } from "@/components/AddMembersDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ReportDialog } from "@/components/ReportDialog";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -67,6 +70,7 @@ export function InfoPanel({
   const renameGroup = useChatStore((s) => s.renameGroup);
   const removeMember = useChatStore((s) => s.removeMember);
   const setAdmin = useChatStore((s) => s.setAdmin);
+  const setInvite = useChatStore((s) => s.setInvite);
   const updateGroup = useChatStore((s) => s.updateGroup);
   const uploadGroupAvatar = useChatStore((s) => s.uploadGroupAvatar);
   const removeGroupAvatar = useChatStore((s) => s.removeGroupAvatar);
@@ -92,6 +96,9 @@ export function InfoPanel({
   const [descDraft, setDescDraft] = useState("");
   const [savingDesc, setSavingDesc] = useState(false);
   const [adminOnlyBusy, setAdminOnlyBusy] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [resetInviteOpen, setResetInviteOpen] = useState(false);
 
   const lastId = conv?.lastMessage?.id;
   const lastDeleted = conv?.lastMessage?.deleted;
@@ -310,12 +317,12 @@ export function InfoPanel({
             <p className="text-xs text-muted-foreground">@{other.username}</p>
           )}
           {other?.status && (
-            <p className="max-w-full rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary [overflow-wrap:anywhere]">
+            <p className="max-w-full break-words rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
               {other.status}
             </p>
           )}
           {other?.bio && (
-            <p className="max-w-full whitespace-pre-wrap rounded-lg bg-secondary/60 px-3 py-2 text-sm [overflow-wrap:anywhere]">
+            <p className="max-w-full whitespace-pre-wrap break-words rounded-lg bg-secondary/60 px-3 py-2 text-sm">
               {other.bio}
             </p>
           )}
@@ -427,6 +434,106 @@ export function InfoPanel({
                 </span>
               )}
             </div>
+          </section>
+        )}
+
+        {/* invite link: admins only (the server only sends the code to them) */}
+        {conv.isGroup && isAdmin && (
+          <section
+            className="space-y-2 border-t px-4 py-4"
+            aria-label="Invite link"
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Invite link
+              </h4>
+              {!conv.inviteCode && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={inviteBusy}
+                  onClick={async () => {
+                    setInviteBusy(true);
+                    try {
+                      await setInvite(conv.id, "create");
+                    } catch (err) {
+                      toast.error(errorMessage(err));
+                    } finally {
+                      setInviteBusy(false);
+                    }
+                  }}
+                >
+                  {inviteBusy ? (
+                    <Loader2 className="animate-spin" />
+                  ) : (
+                    <Link2 />
+                  )}{" "}
+                  Create link
+                </Button>
+              )}
+            </div>
+            {conv.inviteCode ? (
+              <>
+                <p
+                  className="break-all rounded-lg bg-secondary/60 px-3 py-2 text-xs"
+                  data-testid="invite-url"
+                >
+                  {`${window.location.origin}/join/${conv.inviteCode}`}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      void navigator.clipboard
+                        ?.writeText(
+                          `${window.location.origin}/join/${conv.inviteCode}`,
+                        )
+                        .then(() => toast.success("Invite link copied"))
+                        .catch(() =>
+                          toast.error(
+                            "Couldn't copy — select the link and copy it",
+                          ),
+                        );
+                    }}
+                  >
+                    Copy link
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setResetInviteOpen(true)}
+                  >
+                    Reset
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={inviteBusy}
+                    onClick={async () => {
+                      setInviteBusy(true);
+                      try {
+                        await setInvite(conv.id, "revoke");
+                        toast.success("Invite link turned off");
+                      } catch (err) {
+                        toast.error(errorMessage(err));
+                      } finally {
+                        setInviteBusy(false);
+                      }
+                    }}
+                  >
+                    Turn off
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Anyone signed in with this link can join the group.
+                </p>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                No active link. Create one to let people join without being
+                added.
+              </p>
+            )}
           </section>
         )}
 
@@ -726,6 +833,13 @@ export function InfoPanel({
                 <Ban /> Block {other.displayName.split(" ")[0]}
               </Button>
             )}
+            <Button
+              variant="ghost"
+              className="mt-2 w-full justify-center gap-2 text-muted-foreground"
+              onClick={() => setReportOpen(true)}
+            >
+              <Flag /> Report {other.displayName.split(" ")[0]}
+            </Button>
           </section>
         )}
 
@@ -780,6 +894,30 @@ export function InfoPanel({
           try {
             await setBlocked(other.id, true);
             toast.success(`${other.displayName} is blocked`);
+          } catch (err) {
+            toast.error(errorMessage(err));
+            throw err;
+          }
+        }}
+      />
+      {other && (
+        <ReportDialog
+          open={reportOpen}
+          onOpenChange={setReportOpen}
+          userId={other.id}
+          userName={other.displayName}
+        />
+      )}
+      <ConfirmDialog
+        open={resetInviteOpen}
+        onOpenChange={setResetInviteOpen}
+        title="Reset invite link?"
+        description="The current link stops working right away and a new one is created."
+        confirmLabel="Reset link"
+        onConfirm={async () => {
+          try {
+            await setInvite(conv.id, "create");
+            toast.success("New invite link created");
           } catch (err) {
             toast.error(errorMessage(err));
             throw err;

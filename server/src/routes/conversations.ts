@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { Router } from "express";
 import { Types } from "mongoose";
 import multer from "multer";
@@ -32,6 +33,7 @@ import {
   isGroupAdmin,
   nextOwner,
 } from "../utils/conversations";
+import { pushNewMessage } from "../utils/push";
 import {
   HttpError,
   asyncHandler,
@@ -163,6 +165,17 @@ async function postMessage(
   const dto = await loadMessageDTO(created._id);
   // Everyone (including the sender's other tabs) gets it in real time.
   emitToUsers(ids(conv), "message:new", dto);
+  // People who aren't connected get a push notification (if the server has push configured).
+  if (dto)
+    void pushNewMessage(conv, me, {
+      conversation: conv._id.toString(),
+      senderName: dto.senderName,
+      content: data.content,
+      attachment: dto.attachment,
+      mentions: dto.mentions,
+    }).catch((err) =>
+      console.error("[push]", err instanceof Error ? err.message : err),
+    );
   return dto;
 }
 
@@ -284,6 +297,111 @@ router.post(
     const dto = await buildConversationDTO(conv.id, me);
     emitToUsers(members, "conversation:new", dto, me);
     res.status(201).json(dto);
+  }),
+);
+
+/* ------------------------------- invite links ------------------------------ */
+
+const newInviteCode = () => randomBytes(16).toString("base64url");
+
+async function findByInvite(code: string) {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(code))
+    throw new HttpError(404, "This invite link is invalid or was reset");
+  const conv = await Conversation.findOne({
+    inviteCode: code,
+    isGroup: true,
+  } as never)
+    .select(
+      "participants isGroup admin admins name description avatarUrl inviteCode",
+    )
+    .lean<
+      | (ConversationMembers & {
+          name?: string;
+          description?: string;
+          avatarUrl?: string;
+        })
+      | null
+    >();
+  if (!conv)
+    throw new HttpError(404, "This invite link is invalid or was reset");
+  return conv;
+}
+
+// What the person sees before they join. Reveals only the group's public face, never its messages or members.
+router.get(
+  "/invite/:code",
+  asyncHandler(async (req, res) => {
+    const conv = await findByInvite(param(req.params.code));
+    const member = ids(conv).includes(req.userId);
+    res.json({
+      conversationId: member ? conv._id.toString() : undefined,
+      name: conv.name,
+      description: conv.description ?? "",
+      avatarUrl: conv.avatarUrl,
+      memberCount: conv.participants.length,
+      alreadyMember: member,
+      full: conv.participants.length >= MAX_GROUP_SIZE,
+    });
+  }),
+);
+
+router.post(
+  "/invite/:code/join",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await findByInvite(param(req.params.code));
+    const members = ids(conv);
+    if (members.includes(me)) {
+      res.json(await buildConversationDTO(conv._id.toString(), me));
+      return;
+    }
+    if (members.length >= MAX_GROUP_SIZE)
+      throw new HttpError(400, `This group is full (${MAX_GROUP_SIZE} people)`);
+
+    await Conversation.updateOne(
+      { _id: conv._id },
+      { $addToSet: { participants: me } },
+    );
+    await postSystemMessage(conv._id, me, "joined using the invite link", [
+      ...members,
+      me,
+    ]);
+    emitToUsers(
+      [me],
+      "conversation:new",
+      await buildConversationDTO(conv._id.toString(), me),
+    );
+    await emitConversationPatch(conv._id.toString(), members);
+    res.json(await buildConversationDTO(conv._id.toString(), me));
+  }),
+);
+
+// Admins create the link (or reset it, which kills the old one) and can switch it off.
+router.post(
+  "/:id/invite",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+    assertGroupAdmin(conv, me);
+    await Conversation.updateOne(
+      { _id: conv._id },
+      { $set: { inviteCode: newInviteCode() } },
+    );
+    res.json(await buildConversationDTO(conv._id.toString(), me));
+  }),
+);
+
+router.delete(
+  "/:id/invite",
+  asyncHandler(async (req, res) => {
+    const me = req.userId;
+    const conv = await assertMember(param(req.params.id), me);
+    assertGroupAdmin(conv, me);
+    await Conversation.updateOne(
+      { _id: conv._id },
+      { $unset: { inviteCode: 1 } },
+    );
+    res.json(await buildConversationDTO(conv._id.toString(), me));
   }),
 );
 
@@ -834,7 +952,8 @@ router.post(
         name: string;
         size: number;
         mime: string;
-        kind: "image" | "file";
+        kind: "image" | "file" | "audio";
+        duration?: number;
       }>();
       if (!up)
         throw new HttpError(
@@ -848,6 +967,7 @@ router.post(
         size: up.size,
         mime: up.mime,
         kind: up.kind,
+        duration: up.duration,
       };
     }
 
@@ -1193,7 +1313,8 @@ router.post(
             name: string;
             size: number;
             mime: string;
-            kind: "image" | "file";
+            kind: "image" | "file" | "audio";
+            duration?: number;
           }>();
           if (!up) throw new HttpError(410, "The file is no longer available");
           const copy = await Upload.create({
@@ -1206,6 +1327,7 @@ router.post(
             size: up.size,
             mime: up.mime,
             kind: up.kind,
+            duration: up.duration,
           });
           attachment = {
             upload: copy._id,
@@ -1214,6 +1336,7 @@ router.post(
             size: up.size,
             mime: up.mime,
             kind: up.kind,
+            duration: up.duration,
           };
         }
         await postMessage(target, me, {

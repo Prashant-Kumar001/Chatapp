@@ -22,7 +22,12 @@ export function PinnedBar({ pins, onJump, onUnpin }: Props) {
   if (sorted.length === 0) return null;
   const pin = sorted[Math.min(index, sorted.length - 1)]!;
   const label =
-    pin.content || (pin.attachmentKind === "image" ? "Photo" : "Attachment");
+    pin.content ||
+    (pin.attachmentKind === "image"
+      ? "Photo"
+      : pin.attachmentKind === "audio"
+        ? "Voice message"
+        : "Attachment");
 
   return (
     <div

@@ -33,7 +33,8 @@ export interface AttachmentLean {
   name: string;
   size: number;
   mime: string;
-  kind: "image" | "file";
+  kind: "image" | "file" | "audio";
+  duration?: number;
 }
 
 export interface ReplyLean {
@@ -101,6 +102,7 @@ export interface ConversationLean {
   name?: string;
   admin?: Types.ObjectId;
   admins?: Types.ObjectId[];
+  inviteCode?: string;
   description?: string;
   avatarUrl?: string;
   avatarRef?: {

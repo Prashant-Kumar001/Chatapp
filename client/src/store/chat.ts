@@ -123,6 +123,10 @@ interface ChatState {
   addMembers: (id: string, userIds: string[]) => Promise<void>;
   /** Promote a member to admin, or demote an admin (owner) / step down (yourself). */
   setAdmin: (id: string, userId: string, admin: boolean) => Promise<void>;
+  /** Admins: create/reset (`create`) or switch off (`revoke`) the group invite link. */
+  setInvite: (id: string, action: "create" | "revoke") => Promise<void>;
+  /** Join a group through an invite link; resolves to the conversation id. */
+  joinByInvite: (code: string) => Promise<string>;
   /** Remove someone (admin) or leave (own id). */
   removeMember: (id: string, userId: string) => Promise<void>;
   resync: () => Promise<void>;
@@ -608,6 +612,27 @@ export const useChatStore = create<ChatState>((set, get) => ({
         ? await api.post<Conversation>(path)
         : await api.delete<Conversation>(path),
     );
+  },
+
+  setInvite: async (id, action) => {
+    const conv =
+      action === "create"
+        ? await api.post<Conversation>(`/conversations/${id}/invite`)
+        : await api.delete<Conversation>(`/conversations/${id}/invite`);
+    // The socket patch never carries the code, so keep it on the conversation ourselves.
+    set((s) => ({
+      conversations: s.conversations.map((c) =>
+        c.id === id ? { ...c, inviteCode: conv.inviteCode ?? null } : c,
+      ),
+    }));
+  },
+
+  joinByInvite: async (code) => {
+    const conv = await api.post<Conversation>(
+      `/conversations/invite/${encodeURIComponent(code)}/join`,
+    );
+    set((s) => ({ conversations: upsert(s.conversations, conv) }));
+    return conv.id;
   },
 
   uploadGroupAvatar: async (id, file) => {

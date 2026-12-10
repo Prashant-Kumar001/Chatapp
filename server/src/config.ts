@@ -33,6 +33,15 @@ export const config = {
   )
     .trim()
     .replace(/\/$/, ""),
+  // Usernames (comma separated) allowed to open the report review queue, e.g. ADMIN_USERNAMES=alice,bob
+  adminUsernames: (process.env.ADMIN_USERNAMES ?? "")
+    .split(",")
+    .map((n) => n.trim().toLowerCase())
+    .filter(Boolean),
+  // Web push (notifications when the app is closed). Generate keys once with `npx web-push generate-vapid-keys`.
+  vapidPublicKey: process.env.VAPID_PUBLIC_KEY?.trim() || undefined,
+  vapidPrivateKey: process.env.VAPID_PRIVATE_KEY?.trim() || undefined,
+  vapidSubject: process.env.VAPID_SUBJECT?.trim() || undefined, // mailto:you@example.com or an https URL
   clientOrigins: (process.env.CLIENT_ORIGIN ?? "http://localhost:5173")
     .split(",")
     .map((o) => o.trim())

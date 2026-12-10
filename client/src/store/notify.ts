@@ -19,7 +19,9 @@ function load(): Saved {
     return {
       desktop: p.desktop === true,
       sound: p.sound !== false,
-      muted: Array.isArray(p.muted) ? p.muted.filter((x): x is string => typeof x === "string") : [],
+      muted: Array.isArray(p.muted)
+        ? p.muted.filter((x): x is string => typeof x === "string")
+        : [],
     };
   } catch {
     return defaults;
@@ -34,8 +36,11 @@ function save(s: Saved) {
   }
 }
 
-export const notificationsSupported = () => typeof window !== "undefined" && "Notification" in window;
-export const notificationPermission = (): NotificationPermission | "unsupported" =>
+export const notificationsSupported = () =>
+  typeof window !== "undefined" && "Notification" in window;
+export const notificationPermission = ():
+  | NotificationPermission
+  | "unsupported" =>
   notificationsSupported() ? Notification.permission : "unsupported";
 
 interface NotifyState extends Saved {
@@ -62,7 +67,8 @@ export const useNotifyStore = create<NotifyState>((set, get) => {
       }
       if (!notificationsSupported()) return false;
       let permission = Notification.permission;
-      if (permission === "default") permission = await Notification.requestPermission();
+      if (permission === "default")
+        permission = await Notification.requestPermission();
       const granted = permission === "granted";
       set({ desktop: granted });
       persist();
@@ -75,8 +81,14 @@ export const useNotifyStore = create<NotifyState>((set, get) => {
     },
 
     toggleMuted: (id) => {
-      set((s) => ({ muted: s.muted.includes(id) ? s.muted.filter((x) => x !== id) : [...s.muted, id] }));
+      set((s) => ({
+        muted: s.muted.includes(id)
+          ? s.muted.filter((x) => x !== id)
+          : [...s.muted, id],
+      }));
       persist();
+      // Tell the server too, so it doesn't wake this device for a chat that's muted here.
+      void import("@/lib/push").then((m) => m.syncMutedChats(get().muted));
     },
 
     isMuted: (id) => get().muted.includes(id),
@@ -88,7 +100,10 @@ let audio: AudioContext | null = null;
 /** A short two-note chime made with WebAudio, so there is no sound file to ship. */
 export function playPing() {
   try {
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const Ctx =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
     if (!Ctx) return;
     audio ??= new Ctx();
     // Browsers keep the context suspended until the page has had a user gesture; that's fine, we just stay silent.
@@ -115,13 +130,20 @@ export function playPing() {
 /** The chat page listens for this to open the right conversation when a desktop notification is clicked. */
 export const OPEN_CHAT_EVENT = "chatter:open-chat";
 
-export function showDesktopNotification(title: string, body: string, conversationId: string) {
-  if (!notificationsSupported() || Notification.permission !== "granted") return;
+export function showDesktopNotification(
+  title: string,
+  body: string,
+  conversationId: string,
+) {
+  if (!notificationsSupported() || Notification.permission !== "granted")
+    return;
   try {
-    const n = new Notification(title, { body, tag: conversationId});
+    const n = new Notification(title, { body, tag: conversationId });
     n.onclick = () => {
       window.focus();
-      window.dispatchEvent(new CustomEvent(OPEN_CHAT_EVENT, { detail: conversationId }));
+      window.dispatchEvent(
+        new CustomEvent(OPEN_CHAT_EVENT, { detail: conversationId }),
+      );
       n.close();
     };
   } catch {

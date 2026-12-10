@@ -126,6 +126,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
     logout: () => {
       if (get().status === "guest") return;
+      const oldToken = get().token ?? getToken(); // captured now: it is cleared just below
+      void import("@/lib/push").then((m) => m.forgetPushSubscription(oldToken));
       clearToken();
       // The chat page unmounts on this change, which disconnects the socket and resets chat state.
       set({ user: null, token: null, status: "guest" });

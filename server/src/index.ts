@@ -10,7 +10,14 @@ import { config } from "./config";
 import { errorHandler } from "./middleware/error";
 import authRoutes from "./routes/auth";
 import conversationRoutes from "./routes/conversations";
-import uploadRoutes, { IMAGE_EXTS } from "./routes/uploads";
+import uploadRoutes, {
+  AUDIO_EXTS,
+  AUDIO_TYPES,
+  IMAGE_EXTS,
+} from "./routes/uploads";
+import pushRoutes from "./routes/push";
+import reportRoutes from "./routes/reports";
+import searchRoutes from "./routes/search";
 import starRoutes from "./routes/stars";
 import userRoutes from "./routes/users";
 import { initSocket } from "./socket";
@@ -27,6 +34,8 @@ async function main() {
           ...helmet.contentSecurityPolicy.getDefaultDirectives(),
           // blob: lets the composer preview images the user is about to send.
           "img-src": ["'self'", "data:", "blob:", "https://res.cloudinary.com"],
+          // voice messages
+          "media-src": ["'self'", "https://res.cloudinary.com"],
         },
       },
     }),
@@ -61,6 +70,25 @@ async function main() {
   app.use("/api/auth", authLimiter, authRoutes);
   app.use("/api/users", userRoutes);
   app.use("/api/stars", starRoutes);
+  app.use("/api/push", pushRoutes);
+  app.use(
+    "/api/reports",
+    rateLimit({
+      windowMs: 60 * 60 * 1000,
+      limit: 60,
+      message: { message: "Too many reports, please try again later" },
+    }),
+    reportRoutes,
+  );
+  app.use(
+    "/api/search",
+    rateLimit({
+      windowMs: 60 * 1000,
+      limit: 60,
+      message: { message: "Too many searches, slow down a little" },
+    }),
+    searchRoutes,
+  );
   app.use(
     "/api/uploads",
     rateLimit({
@@ -86,7 +114,14 @@ async function main() {
       immutable: true,
       setHeaders(res, filePath) {
         res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-        if (!IMAGE_EXTS.has(path.extname(filePath).toLowerCase())) {
+        const ext = path.extname(filePath).toLowerCase();
+        if (AUDIO_EXTS.has(ext)) {
+          // Verified voice notes play inline with their real audio type (never anything that can script).
+          res.setHeader(
+            "Content-Type",
+            AUDIO_TYPES.find((t) => t.ext === ext)!.mime,
+          );
+        } else if (!IMAGE_EXTS.has(ext)) {
           res.setHeader("Content-Type", "application/octet-stream");
           res.setHeader("Content-Disposition", "attachment");
         }

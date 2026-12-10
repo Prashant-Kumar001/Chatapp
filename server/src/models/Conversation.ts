@@ -31,6 +31,8 @@ const conversationSchema = new Schema(
       ),
     },
     onlyAdminsMessage: { type: Boolean, default: false },
+    // Unguessable token for the group's invite link; only admins ever see it. Unset = no active link.
+    inviteCode: { type: String, index: true },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     lastMessage: { type: Schema.Types.ObjectId, ref: "Message", default: null },
     // 1:1 chats with a private account start as "pending": the requester may send one intro message

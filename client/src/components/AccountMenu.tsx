@@ -1,5 +1,6 @@
-import { LogOut, Moon, Settings, Star, Sun } from "lucide-react";
+import { Flag, LogOut, Moon, Settings, Star, Sun } from "lucide-react";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { StarredDialog } from "@/components/StarredDialog";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -22,6 +23,7 @@ export function AccountMenu({
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const { theme, toggle } = useThemeStore();
+  const navigate = useNavigate();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [starredOpen, setStarredOpen] = useState(false);
   if (!user) return null;
@@ -54,6 +56,11 @@ export function AccountMenu({
           <DropdownMenuItem onSelect={() => setStarredOpen(true)}>
             <Star /> Starred messages
           </DropdownMenuItem>
+          {user.isSiteAdmin && (
+            <DropdownMenuItem onSelect={() => navigate("/admin/reports")}>
+              <Flag /> User reports
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
             <Settings /> Settings
           </DropdownMenuItem>

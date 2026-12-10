@@ -32,10 +32,12 @@ export function messageSummary(
   if (m.deleted) return "Message deleted";
   if (m.content)
     return m.attachment?.kind === "image" ? `📷 ${m.content}` : m.content;
-  if (m.attachment)
+  if (m.attachment) {
+    if (m.attachment.kind === "audio") return "🎤 Voice message";
     return m.attachment.kind === "image"
       ? "📷 Photo"
       : `📎 ${m.attachment.name}`;
+  }
   return "";
 }
 

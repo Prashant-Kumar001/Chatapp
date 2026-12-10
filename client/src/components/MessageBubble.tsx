@@ -4,6 +4,7 @@ import {
   CheckCheck,
   Copy,
   Download,
+  Flag,
   Forward,
   MoreHorizontal,
   Pencil,
@@ -15,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { memo, useMemo } from "react";
+import { AudioPlayer } from "@/components/AudioPlayer";
 import { toast } from "sonner";
 import { ReactionPopover } from "@/components/ReactionPopover";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -61,6 +63,8 @@ interface Props {
   onPin: (m: Message, pinned: boolean) => void;
   onStar: (m: Message, starred: boolean) => void;
   onForward: (m: Message) => void;
+  /** Report the sender of a message from someone else. */
+  onReport: (m: Message) => void;
   onOpenImage: (a: Attachment) => void;
 }
 
@@ -159,6 +163,14 @@ function AttachmentView({
   mine: boolean;
   onOpenImage: (a: Attachment) => void;
 }) {
+  if (attachment.kind === "audio")
+    return (
+      <AudioPlayer
+        url={attachment.url}
+        duration={attachment.duration}
+        mine={mine}
+      />
+    );
   if (attachment.kind === "image") {
     return (
       <button
@@ -221,7 +233,11 @@ function QuotedReply({
   const text = reply.deleted
     ? "Message deleted"
     : reply.content ||
-      (reply.attachmentKind === "image" ? "📷 Photo" : "📎 Attachment");
+      (reply.attachmentKind === "image"
+        ? "📷 Photo"
+        : reply.attachmentKind === "audio"
+          ? "🎤 Voice message"
+          : "📎 Attachment");
   return (
     <button
       type="button"
@@ -273,6 +289,7 @@ function MessageBubbleImpl({
   onPin,
   onStar,
   onForward,
+  onReport,
   onOpenImage,
 }: Props) {
   // lower-cased username -> user id, for the people this message really mentioned
@@ -398,7 +415,7 @@ function MessageBubbleImpl({
               {message.content && (
                 <p
                   className={cn(
-                    "whitespace-pre-wrap [overflow-wrap:anywhere]",
+                    "whitespace-pre-wrap break-words",
                     message.attachment && "mt-1.5",
                     hasImage && "px-1.5",
                   )}
@@ -542,6 +559,11 @@ function MessageBubbleImpl({
               <DropdownMenuItem onSelect={() => onPin(message, pinned)}>
                 {pinned ? <PinOff /> : <Pin />} {pinned ? "Unpin" : "Pin"}
               </DropdownMenuItem>
+              {!mine && (
+                <DropdownMenuItem onSelect={() => onReport(message)}>
+                  <Flag /> Report
+                </DropdownMenuItem>
+              )}
               {mine && (
                 <>
                   <DropdownMenuItem onSelect={() => onEdit(message)}>

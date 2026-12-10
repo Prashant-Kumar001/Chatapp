@@ -34,6 +34,12 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api, errorMessage } from "@/lib/api";
+import {
+  disablePush,
+  enablePush,
+  getPushState,
+  type PushState,
+} from "@/lib/push";
 import type { User } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
 import { useChatStore } from "@/store/chat";
@@ -704,6 +710,8 @@ function NotificationsTab() {
         </p>
       )}
 
+      <PushRow />
+
       <Row
         title="Message sound"
         description="Play a short chime when a new message arrives."
@@ -732,10 +740,84 @@ function NotificationsTab() {
         These settings are saved on this device only. You can mute a single chat
         from its details panel
         {mutedCount > 0 ? ` (${mutedCount} muted on this device)` : ""}.
-        Notifications arrive while Chatter is open in a tab; they can't wake a
-        closed browser.
       </p>
     </div>
+  );
+}
+
+/** "Notifications when the app is closed": web push to this browser/device. */
+function PushRow() {
+  const [state, setState] = useState<PushState | "loading">("loading");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getPushState().then((s) => !cancelled && setState(s));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const toggle = async (on: boolean) => {
+    setBusy(true);
+    try {
+      if (on) {
+        const next = await enablePush();
+        setState(next);
+        if (next === "blocked")
+          toast.error(
+            "Notifications are blocked for this site. Allow them in your browser's site settings.",
+          );
+        else if (next === "on")
+          toast.success("You'll get notifications even when Chatter is closed");
+      } else {
+        await disablePush();
+        setState("off");
+      }
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const hint: Partial<Record<PushState, string>> = {
+    unsupported:
+      "This browser can't do this. On an iPhone, add Chatter to your Home Screen first (Share → Add to Home Screen), then open it from there.",
+    unavailable: "Push notifications aren't set up on this server yet.",
+    blocked:
+      "Notifications are blocked for this site. Allow them in your browser's site settings, then turn this on.",
+  };
+
+  return (
+    <>
+      <Row
+        title="When Chatter is closed"
+        description="Get a notification on this device for new messages even if the app isn't open."
+      >
+        <Switch
+          checked={state === "on"}
+          disabled={
+            busy ||
+            state === "loading" ||
+            state === "unsupported" ||
+            state === "unavailable"
+          }
+          onCheckedChange={(v) => void toggle(v)}
+          aria-label="Notifications when Chatter is closed"
+        />
+      </Row>
+      {state !== "loading" && hint[state] && (
+        <p
+          className={cn(
+            "-mt-3 text-xs",
+            state === "blocked" ? "text-destructive" : "text-muted-foreground",
+          )}
+        >
+          {hint[state]}
+        </p>
+      )}
+    </>
   );
 }
 
