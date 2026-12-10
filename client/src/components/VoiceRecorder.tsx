@@ -52,6 +52,10 @@ export function VoiceRecorder({
 
   useEffect(() => {
     let alive = true;
+    // React StrictMode (npm run dev) mounts, cleans up and mounts again; the cleanup below sets this flag,
+    // so reset it or the second recording would be thrown away on Send.
+    discard.current = false;
+    chunks.current = [];
     navigator.mediaDevices
       .getUserMedia({ audio: true })
       .then((s) => {
@@ -155,13 +159,15 @@ export function VoiceRecorder({
       </span>
       <Button
         type="button"
-        size="icon"
-        className="h-9 w-9 shrink-0 rounded-full"
+        className="h-9 shrink-0 gap-1.5 rounded-full px-3.5"
         aria-label="Send voice message"
         disabled={sending}
         onClick={stop}
       >
         {sending ? <Loader2 className="animate-spin" /> : <SendHorizontal />}
+        <span className="sr-only sm:not-sr-only">
+          {sending ? "Sending" : "Send"}
+        </span>
       </Button>
     </div>
   );
